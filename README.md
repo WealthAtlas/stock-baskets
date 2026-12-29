@@ -1,7 +1,7 @@
 # Stock Baskets
 
 Build and watch baskets of stocks held for weeks to months. You buy and sell at your own broker and record it here; the app shows
-growth against an index and what each stock contributed. For each basket it scans the market, picks stocks and has Claude check them. Alerts and timing are still to be built: see [docs/plan.md](docs/plan.md).
+growth against an index and what each stock contributed. For each basket it scans the market and makes a plan of what to buy, hold and sell, checked by Claude. Alerts and timing are still to be built: see [docs/plan.md](docs/plan.md).
 
 ## Set up
 
@@ -30,14 +30,15 @@ Start `claude` in this folder with the app running, and allow the `baskets` MCP 
 
 ## Buy in several markets
 
-Under "Edit", choose where a basket buys (London, US, Germany, India) and what it is compared with: an index, or any stock or fund. Prices are converted to the basket's
+Under "Edit", choose where a basket buys (London, US, Germany, India) and what it is compared with: up to 5 indexes, stocks or funds, or none. Prices are converted to the basket's
 currency. For a stock from another market, record the total that your broker shows. "Find stocks" searches only the home market of the currency for now.
 
 ## Find stocks for a basket
 
-Write a bio, then "Find stocks". Claude turns the bio and what you hold into filters, the app picks, and Claude checks each pick. It takes a few minutes.
-You can set the filters yourself instead. Claude's model and effort are under Settings, where "Save and try Claude" shows whether it works; the command that runs
-Claude is in [configs/claude.yaml](configs/claude.yaml).
+Write a bio, then "Find stocks". You get a plan for the whole basket: what to sell, trim, buy and hold, with amounts, and Claude's comparison of the stocks. It takes a few minutes.
+Stocks that you added but have not bought are looked at too. Set the limits (stocks to hold, most in one stock and in one sector, cash to keep) above the button.
+Write why you buy with each trade, without amounts: each scan checks whether that reason still stands.
+You can set the filters yourself instead. The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
 
 ## Show a basket in Wealth Atlas
 

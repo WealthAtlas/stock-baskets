@@ -116,7 +116,7 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
               <Section title="Price, in today's shares" padded>
                 <Lines
                   rows={rows}
-                  lines={[{ key: 'price', label: 'Price' }]}
+                  lines={[{ label: 'Price', of: r => r.price }]}
                   axis={x => qty(x)}
                   format={x => money(x, b.currency)}
                 />
@@ -127,7 +127,7 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
                 <Section title="Cost and value of what was held" padded>
                   <MoneyLines
                     rows={rows.filter(r => r.cost != null)}
-                    against="cost"
+                    against={r => r.cost}
                     label="Cost"
                     currency={b.currency}
                   />

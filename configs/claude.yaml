@@ -1,4 +1,4 @@
-command: claude-personal   # Claude Code on your subscription: the command to run, as in the trading app
+command: claude-personal --provider anthropic   # Claude Code on your subscription. Without the provider it uses the one that was used last, whoever that is
 model: claude-opus-5-6
-effort: medium         # low | medium | high | xhigh | max
+effort: low            # low | medium | high | xhigh | max. A scan at medium took over 17 minutes (29 December 2026)
 max_turns: 10          # searches and thinking per question

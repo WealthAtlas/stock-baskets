@@ -21,14 +21,14 @@ EVENTS = [
     Event(3, MON, "buy", 200, "B", 2),
 ]
 CLOSES = {"A": {MON: 100.0, WED: 150.0}, "B": {MON: 100.0}}
-INDEX = {MON: 50.0, TUE: 51.0, WED: 55.0}
+INDEX = {"I": {MON: 50.0, TUE: 51.0, WED: 55.0}}
 
 
 def test_growth_next_to_the_index() -> None:
     s = summary(EVENTS, CLOSES, INDEX, WED)
     assert (s["value"], s["units"], s["since"]) == (1300, 10, MON)
     assert s["growth"] == pytest.approx(30)
-    assert s["index_growth"] == pytest.approx(10)
+    assert s["index_growth"] == {"I": pytest.approx(10)}
     assert s["as_of"] == MON  # the oldest price behind it
 
 
@@ -40,8 +40,8 @@ def test_shares_add_up_and_the_largest_is_first() -> None:
 
 
 def test_a_missing_price_makes_the_figures_unknown() -> None:
-    s = summary(EVENTS, {"A": CLOSES["A"]}, {}, WED)
-    assert (s["value"], s["growth"], s["index_growth"], s["as_of"]) == (None, None, None, None)
+    s = summary(EVENTS, {"A": CLOSES["A"]}, {"I": {}}, WED)
+    assert (s["value"], s["growth"], s["index_growth"], s["as_of"]) == (None, None, {"I": None}, None)
     assert s["gain"] is None
     rows, money = assets(EVENTS, {"A": CLOSES["A"]}, WED)
     assert [r["share"] for r in rows] == [None, None] and money["share"] is None
@@ -80,13 +80,22 @@ def test_a_missing_split_is_noticed() -> None:
 
 def test_the_chart_without_an_index_uses_the_days_of_the_prices() -> None:
     points = chart(EVENTS, {"A": {MON: 100.0, TUE: 110.0}, "B": {MON: 100.0}}, {}, WED)
-    assert [(p["day"], p["index"]) for p in points] == [(MON, None), (TUE, None), (WED, None)]
+    assert [(p["day"], p["indexes"]) for p in points] == [(MON, {}), (TUE, {}), (WED, {})]
+
+
+def test_the_chart_has_the_days_of_every_index() -> None:
+    points = chart(EVENTS, CLOSES, {"I": {MON: 50.0, WED: 55.0}, "J": {TUE: 10.0}}, WED)
+    assert [(p["day"], p["indexes"]) for p in points] == [
+        (MON, {"I": 100, "J": None}),
+        (TUE, {"I": 100, "J": None}),  # J has no price at the start, so its growth is unknown
+        (WED, {"I": pytest.approx(110), "J": None}),
+    ]
 
 
 def test_the_chart_starts_both_lines_at_100() -> None:
     points = chart(EVENTS, CLOSES, INDEX, WED)
-    assert points[0] == {"day": MON, "basket": 100, "index": 100, "value": 1000, "capital": 1000}
-    assert points[-1]["basket"] == pytest.approx(130) and points[-1]["index"] == pytest.approx(110)
+    assert points[0] == {"day": MON, "basket": 100, "indexes": {"I": 100}, "value": 1000, "capital": 1000}
+    assert points[-1]["basket"] == pytest.approx(130) and points[-1]["indexes"]["I"] == pytest.approx(110)
     assert len(points) == 3
 
 

@@ -11,9 +11,10 @@ from baskets.business.ranking import (
     correlation,
     measures,
     percentile,
-    rank,
+    pick,
     returns,
-    split_money,
+    score,
+    shortlist,
 )
 
 TODAY = date(2026, 12, 29)
@@ -39,10 +40,11 @@ def stock(symbol: str, beat: int = 2, price: float = 10, **more: Any) -> Candida
     return Candidate(symbol, {**figures, **more}, closes(beat=beat, **shape), turnover)
 
 
-def run(candidates: list[Candidate], held: dict[str, str] | None = None, **more: Any) -> dict[str, Row]:
-    b = Basket(**{"held": held or {}, "cash": 1000, "value": None, "stocks": 5, "max_share": 50, **more})
-    known = {c.symbol: c.closes for c in candidates}
-    return {r.symbol: r for r in rank(candidates, b, known, Limits(1e6), TODAY)}
+def run(candidates: list[Candidate], held: dict[str, str] | None = None, stocks: int = 5) -> dict[str, Row]:
+    rows = score(candidates, held or {}, [], Limits(1e6), TODAY)
+    moves = {c.symbol: returns(c.closes) for c in candidates}
+    pick([r for r in rows if not r.held], Basket(held or {}, stocks), moves, {})
+    return {r.symbol: r for r in rows}
 
 
 def test_percentiles() -> None:
@@ -128,35 +130,25 @@ def test_places_and_sectors_are_limited() -> None:
     assert run([stock("A")], {"OLD": ""}, stocks=1)["A"].why_not == "The basket has all its stocks"
 
 
-def test_money_goes_less_to_what_moves_more_and_never_over_the_most() -> None:
-    assert split_money({"CALM": 10, "WILD": 30}, 1000, 900) == {
-        "CALM": pytest.approx(750),
-        "WILD": pytest.approx(250),
-    }
-    assert split_money({"CALM": 10, "WILD": 30}, 1000, 600) == {"CALM": 600, "WILD": pytest.approx(400)}
-    assert split_money({"A": 10, "B": 30}, 1000, 200) == {"A": 200, "B": 200}  # the rest stays cash
-
-
-def test_whole_shares_within_the_cash() -> None:
-    rows = run([stock("A", 2, price=30), stock("B", 6, price=70)], max_share=100)
-    picks = [r for r in rows.values() if r.picked]
-    assert len(picks) == 2 and all(r.quantity and r.quantity * (r.price or 0) == r.amount for r in picks)
-    total = sum(r.amount or 0 for r in picks)
-    assert 900 <= total <= 1000 and sum(r.share or 0 for r in picks) == pytest.approx(total / 10)
-    none = run([stock("A")], cash=0)["A"]
-    assert none.picked and (none.quantity, none.amount, none.share) == (None, None, None)
-
-
-def test_a_share_that_costs_too_much_gives_its_money_to_the_others() -> None:
-    rows = run([stock("DEAR", 2, price=5000, roe=30), stock("A", 6), stock("B", 10)], max_share=50)
-    assert not rows["DEAR"].picked and rows["DEAR"].why_not.startswith("One share costs more")
-    assert (rows["A"].amount or 0) + (rows["B"].amount or 0) > 900
-
-
-def test_the_most_is_of_the_whole_basket() -> None:
-    assert run([stock("A")], value=4000, max_share=10)["A"].amount == 400
-
-
-def test_cash_that_buys_not_one_share_still_gives_picks() -> None:
-    rows = run([stock("A", 2, price=500), stock("B", 6, price=900)], cash=80)
-    assert all(r.picked and r.quantity is None and r.amount is None for r in rows.values())
+def test_the_shortlist_takes_from_every_angle_and_leaves_out_what_could_not_be_picked() -> None:
+    many = [stock(f"S{i}", 2 * i + 2, sector=f"X{i}", roe=30 - i) for i in range(6)]
+    cars = [stock(f"C{i}", 2 * i + 14, sector="Cars", roe=10 - i) for i in range(5)]
+    rows = score([*many, *cars, stock("OWN", 40, roe=99)], {"H": "Cars"}, ["OWN"], Limits(1e6), TODAY)
+    for r in rows:
+        r.angles = ["growing"] if r.symbol.startswith("C") else ["cheap"]
+    moves = {c.symbol: returns(c.closes) for c in [*many, *cars]}
+    order = [r.symbol for r in rows]
+    short = [
+        r.symbol for r in shortlist(rows, Basket({"H": "Cars"}, 5), moves, 6, {"S0": "Not for this: a bank"})
+    ]
+    cheap, growing = ([s for s in short if s[0] == x] for x in "SC")
+    # 2 more than the places, so 3 in one sector instead of 2, with the one that is held
+    assert (len(cheap), len(growing)) == (4, 2)
+    assert {s[0] for s in short[:2]} == {"S", "C"}  # in turns
+    assert cheap == [s for s in order if s[0] == "S" and s != "S0"][:4]  # the best of each
+    assert growing == [s for s in order if s[0] == "C"][:2]
+    why = {r.symbol: r.why_not for r in rows}
+    assert why["S0"].startswith("Not for this") and "Already 3 in Cars" in why.values()
+    assert why[cheap[0]] == "" and any(x.startswith("Not on the shortlist") for x in why.values())
+    full = shortlist(rows, Basket({"H": "Cars", "I": "Cars"}, 5), moves, 6, {})
+    assert full and not any(r.sector == "Cars" for r in full)

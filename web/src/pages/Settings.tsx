@@ -11,7 +11,7 @@ function Form({ p }: { p: SettingsPage }) {
   const [done, setDone] = useState('');
   const save = usePost();
   const attempt = usePost();
-  const field = (k: 'model' | 'effort') => ({
+  const field = (k: keyof typeof x) => ({
     value: x[k],
     onChange: (e: { target: { value: string } }) => {
       setDone('');
@@ -44,10 +44,15 @@ function Form({ p }: { p: SettingsPage }) {
                 Claude
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Finds stocks from the bio and checks each pick. It runs on your subscription with
-                the command {p.command}, set in configs/claude.yaml.
+                Finds stocks from the bio and checks them on the web, through the Claude Code CLI.
               </Typography>
             </div>
+            <Field
+              label="Command"
+              required
+              {...field('command')}
+              helperText="claude-personal needs --provider: without it, it uses the provider that was used last"
+            />
             <Stack direction="row" spacing={2}>
               <Field select label="Model" slotProps={SELECT} {...field('model')}>
                 {p.models.map(m => (

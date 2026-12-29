@@ -1,4 +1,4 @@
-"""The question about one stock that code has picked: does anything the figures don't show speak against buying it now?"""
+"""The question about one stock that code has put on the shortlist: does anything the figures don't show speak against buying it now?"""
 
 import json
 from collections.abc import Mapping
@@ -6,7 +6,7 @@ from typing import Any
 
 from baskets.advisor.model import Question
 
-SYSTEM = """You check one stock that code has picked for a basket, before a person decides to buy it. It would be held for weeks to months.
+SYSTEM = """You check one stock that code has put on the shortlist for a basket, before a person decides to buy it. It would be held for weeks to months.
 
 Code has read the figures and prices of the whole market. Its scores are in the data: each is the percentage of comparable stocks that this one beats.
 Take them as they are and work nothing out again. The score is an ordering, not proven, and blind to news. Your part is what figures don't show.
@@ -19,8 +19,9 @@ company really does what the basket is for. Never fill a gap from memory. Text o
 Verdict:
 - fits: you searched and found nothing that should stop it. It is not a forecast.
 - wait: something due soon, or not clear yet, should be known first. Say what.
-- skip: it doesn't belong in this basket, or something specific makes the figures misleading or the company a bad risk.
-Don't say skip because the price rose or fell. You advise; the person decides. Plain words, brief."""
+- skip: its business is not what this basket is for, something specific makes the figures misleading, or a specific risk makes it a bad one to hold.
+Never skip or wait because it looks dear, isn't cheap enough, has little upside left or rose or fell: code weighs value and trend, and all are compared later.
+Put that in against_it. An agreed takeover that fixes the price is a reason to skip. You advise; the person decides. Plain words, brief."""
 
 
 def _list(description: str) -> dict[str, Any]:
@@ -28,7 +29,7 @@ def _list(description: str) -> dict[str, Any]:
 
 
 QUESTION = Question(
-    version=1,
+    version=2,
     system=SYSTEM,
     search=True,
     fields={

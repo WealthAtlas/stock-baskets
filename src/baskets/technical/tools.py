@@ -64,7 +64,7 @@ def asset_path(basket_id: int, symbol: str) -> str:
 
 @server.tool(annotations=READS)
 def list_baskets() -> dict[str, Any]:
-    """Every basket: bio, value, capital put in, cash free to invest, growth, and its index over the same time."""
+    """Every basket: bio, value, capital put in, cash free to invest, growth, and the growth of each of its `indexes` (what it is compared with; can be none) over the same time."""
     return {"baskets": call("GET", "/baskets")}
 
 
@@ -93,16 +93,18 @@ def get_prices(basket_id: int, symbol: str) -> dict[str, Any]:
 
 @server.tool(annotations=READS)
 def get_scan(basket_id: int, others: int = 15) -> dict[str, Any]:
-    """The basket's rules (filters, sectors, how many stocks, the most in one), the fields a filter can use, how far a running scan is, and the last
-    scan: the app's picks with scores (0 to 100 against comparable stocks), amount and quantity for the cash then, and Claude's check; the best
-    `others` with why each was not picked; and how many were left out for each reason."""
+    """The basket's rules, the fields a filter can use, how far a running scan is, and the last scan:
+    - `plan`: a line for each stock held or to buy, with verdict (sell, trim, look, more, buy, hold), reason, quantity, amount, share of the basket now and
+      after, score (0 to 100 against comparable stocks), the searches that found it (`angles`) and Claude's check (`opinion`). Null amounts: see the reason.
+    - `now` and `after`: how stable the basket is, in %, before and after the plan. `comparison`: Claude's advice on all of them side by side; it changes no plan.
+    - `others`: the best that are not in the plan, with why. `why_not`: how many were left out for each reason.
+    `stale`: trades or money were recorded since, so the plan is out of date. No scan with a plan: `scan` is null."""
     f = call("GET", f"/baskets/{basket_id}/find")
     if s := f["scan"]:
-        stocks = s.pop("stocks")
-        rest = [x for x in stocks if not x["picked"]]
-        s["picks"] = [x for x in stocks if x["picked"]]
+        planned = {x["symbol"] for x in s["plan"]}
+        rest = [x for x in s.pop("stocks") if x["symbol"] not in planned]
         s["others"] = [
-            {k: x[k] for k in ("symbol", "name", "sector", "score", "scores", "why_not")}
+            {k: x[k] for k in ("symbol", "name", "sector", "score", "scores", "angles", "why_not", "opinion")}
             for x in rest[:others]
         ]
         s["why_not"] = dict(Counter(x["why_not"].split(":")[0] for x in rest))
@@ -112,32 +114,39 @@ def get_scan(basket_id: int, others: int = 15) -> dict[str, Any]:
 @server.tool(annotations=CHANGES)
 def set_rules(
     basket_id: int,
-    stocks: int,
-    max_share: float,
+    stocks: int | None = None,
+    max_share: float | None = None,
+    max_sector: float | None = None,
+    min_cash: float | None = None,
+    from_bio: bool | None = None,
     filters: list[dict[str, Any]] | None = None,
     sectors: list[str] | None = None,
     industries: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Saves what a scan looks for. `stocks` is how many the basket should hold, `max_share` the most in one of them, in % of the basket.
-    Without filters, sectors and industries, each scan gets them from the bio and what is held: the usual way. With them, they are used as given until
-    this is called without. A filter is {"field": "pe", "min": 5, "max": 25}, with min, max or both; fields, units, sectors and industries are in
-    get_scan. A stock in one of the sectors or one of the industries passes."""
-    own = any(x is not None for x in (filters, sectors, industries))
+    """Changes what a scan looks for; what isn't given stays as it was. `stocks` is how many the basket should hold. In % of the basket: `max_share` the most
+    in one stock, `max_sector` the most in one sector, `min_cash` the cash to keep.
+    Usually each scan gets its searches from the bio and what is held. Filters, sectors and industries given here replace them, all three together, as one
+    search, until `from_bio` is set to true. A filter is {"field": "pe", "min": 5, "max": 25}, with min, max or both; fields, units, sectors and
+    industries are in get_scan. A stock in one of the sectors or one of the industries passes."""
+    own = {"filters": filters, "sectors": sectors, "industries": industries}
+    given = {k: v for k, v in own.items() if v is not None}
+    if given and from_bio:
+        raise ToolError("Give filters, sectors and industries, or from_bio, not both")
     body = {
-        "from_bio": not own,
-        "filters": filters or [],
-        "sectors": sectors or [],
-        "industries": industries or [],
         "stocks": stocks,
         "max_share": max_share,
+        "max_sector": max_sector,
+        "min_cash": min_cash,
+        "from_bio": False if given else from_bio,
     }
-    return dict(call("POST", f"/baskets/{basket_id}/find/rules", body))
+    body = {k: v for k, v in body.items() if v is not None}
+    return dict(call("POST", f"/baskets/{basket_id}/find/rules", body | given))
 
 
 @server.tool(annotations=CHANGES)
 def start_scan(basket_id: int) -> dict[str, Any]:
-    """Turns the bio and what is held into filters, screens the market, takes out what the bio doesn't ask for, scores, picks and checks the picks. It
-    runs in the app for some minutes: read it with get_scan."""
+    """Turns the bio and what is held into a few searches, screens the market with each, scores what passes and the basket's own stocks, checks the best and
+    what is held on the web, and makes a plan for the whole basket. It runs in the app for some minutes: read it with get_scan."""
     return dict(call("POST", f"/baskets/{basket_id}/find/scan"))
 
 
@@ -167,22 +176,31 @@ def get_figures(currency: str, symbol: str) -> dict[str, Any]:
 
 @server.tool(annotations=CHANGES)
 def create_basket(
-    name: str, currency: str, bio: str, markets: list[MarketCode] | None = None, index: str = ""
+    name: str,
+    currency: str,
+    bio: str,
+    markets: list[MarketCode] | None = None,
+    indexes: list[str] | None = None,
 ) -> dict[str, Any]:
     """The bio says in plain words what the basket is after, how long to hold and what to avoid. The currency (INR, USD or GBP) can't be changed
-    later. `markets` is where it buys: GBP is London, USD the US, EUR Germany, INR India; prices are converted to the basket's currency. `index` is what
-    it is compared with: an index (^GSPC), or any stock or fund (VWRP.L, AAPL.US). Left out, both are what the currency starts with."""
-    body = {"name": name, "currency": currency, "bio": bio, "markets": markets or [], "index": index}
+    later. `markets` is where it buys: GBP is London, USD the US, EUR Germany, INR India; prices are converted to the basket's currency. `indexes` is
+    what it is compared with, up to 5: indexes (^GSPC), stocks or funds (VWRP.L, AAPL.US), [] for none. Left out, both are what the currency starts with."""
+    body = {"name": name, "currency": currency, "bio": bio, "markets": markets or [], "indexes": indexes}
     return dict(call("POST", "/baskets", body))
 
 
 @server.tool(annotations=CHANGES)
 def edit_basket(
-    basket_id: int, name: str, bio: str, why: str, markets: list[MarketCode] | None = None, index: str = ""
+    basket_id: int,
+    name: str,
+    bio: str,
+    why: str,
+    markets: list[MarketCode] | None = None,
+    indexes: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Replaces name and bio, and markets and index when given (see create_basket). The earlier bio stays in the changelog, with why it changed. A new
-    index counts from the basket's first day."""
-    body = {"name": name, "bio": bio, "note": why, "markets": markets or [], "index": index}
+    """Replaces name and bio, and markets and indexes when given (see create_basket): `indexes` is the whole new list, [] for none. The earlier bio stays in the changelog, with why it changed. A new
+    one counts from the basket's first day."""
+    body = {"name": name, "bio": bio, "note": why, "markets": markets or [], "indexes": indexes}
     return dict(call("POST", f"/baskets/{basket_id}", body))
 
 

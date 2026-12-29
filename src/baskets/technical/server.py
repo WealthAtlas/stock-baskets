@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
@@ -53,7 +53,8 @@ class NewBasket(Body):
     currency: str
     bio: str = ""
     markets: list[str] = []  # by their currency; none: those that the currency starts with
-    index: str = ""  # an index, or any stock or fund as a basket calls it; none: the currency's first
+    # indexes, or any stocks or funds as a basket calls them; None: the currency's first
+    indexes: list[str] | None = None
 
 
 class BasketEdit(Body):
@@ -61,7 +62,7 @@ class BasketEdit(Body):
     bio: str
     note: str = ""
     markets: list[str] = []  # none: they stay
-    index: str = ""  # none: it stays
+    indexes: list[str] | None = None  # None: they stay
 
 
 class AssetEdit(Body):
@@ -71,6 +72,7 @@ class AssetEdit(Body):
     script: str = ""
 
 
+MOST_INDEXES = 5  # more lines than that can't be read in a chart
 SYMBOL = r"^[^\s/?#%]+$"  # it is a part of addresses
 
 
@@ -214,24 +216,50 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         return b, currencies()[b["currency"]]
 
     def head(b: dict[str, Any], c: Currency) -> dict[str, Any]:
-        events, index = store.events(b["id"]), index_prices(b)
-        return {
-            **b,
-            **overview.summary(events, store.prices(b["id"]), index, c.today()),
-        }
+        events, closes, fetches = store.events(b["id"]), index_prices(b), store.fetches(0)
+        x = overview.summary(events, store.prices(b["id"]), closes, c.today())
+        growth = x.pop("index_growth")
 
-    def index_prices(b: dict[str, Any]) -> dict[date, float]:
-        return store.prices(0).get(index_key(b["index_symbol"], b["currency"]), {})
+        def about(i: dict[str, str]) -> dict[str, Any]:
+            fetch = fetches.get(index_key(i["symbol"], c.code), {"error": ""})
+            return {
+                **i,
+                "growth": growth[i["symbol"]],
+                "day": max(closes[i["symbol"]], default=None),
+                "error": fetch["error"] if events else "",
+            }
+
+        return {**b, **x, "indexes": [about(i) for i in b["indexes"]]}
+
+    def index_prices(b: dict[str, Any]) -> dict[str, dict[date, float]]:
+        """The closes of each one that the basket is compared with, by its symbol."""
+        saved = store.prices(0)
+        return {i["symbol"]: saved.get(index_key(i["symbol"], b["currency"]), {}) for i in b["indexes"]}
 
     def known_markets(codes: list[str]) -> list[str]:
         if unknown := set(codes) - set(markets()):
             raise Refused(f"No such market: {', '.join(sorted(unknown))}. There are: {', '.join(markets())}")
         return [code for code in markets() if code in codes]
 
-    def index_of(c: Currency, typed: str) -> tuple[str, str] | None:
+    def indexes_of(
+        c: Currency, typed: list[str] | None, now: Sequence[dict[str, str]] = ()
+    ) -> list[tuple[str, str]] | None:
+        """Yahoo's symbols and names. Those of `now` stay as they are: the page sends them back by Yahoo's symbol."""
+        if typed is None:
+            return None
+        there = {i["symbol"]: i["name"] for i in now}
+        out: dict[str, str] = {}
+        for x in typed:
+            symbol, label = (x, there[x]) if x in there else index_of(c, x)
+            out[symbol] = label
+        if len(out) > MOST_INDEXES:
+            raise Refused(f"A basket can be compared with {MOST_INDEXES} at most")
+        return list(out.items())
+
+    def index_of(c: Currency, typed: str) -> tuple[str, str]:
         """Yahoo's symbol and a name. One that is not listed is tried first: without prices there is no comparison."""
         if not typed.strip():
-            return None
+            raise Refused("Say what to compare with: a symbol is empty")
         symbol = index_symbol(c, typed)
         if label := indexes().get(symbol):
             return symbol, label
@@ -281,26 +309,25 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
 
     @api.get("/api/dashboard")
     def dashboard() -> list[dict[str, Any]]:
-        """Every basket against its own index over time."""
+        """Every basket over time, against what it is compared with."""
         out = []
         for b in store.baskets():
             c = currencies()[b["currency"]]
-            index = index_prices(b)
-            points = overview.chart(store.events(b["id"]), store.prices(b["id"]), index, c.today())
+            points = overview.chart(store.events(b["id"]), store.prices(b["id"]), index_prices(b), c.today())
             out.append({**head(b, c), "chart": points})
         return out
 
     @api.post("/api/baskets")
     def create(x: NewBasket) -> dict[str, int]:
         c = currency_of(x.currency)
-        chosen, index = known_markets(x.markets), index_of(c, x.index)
-        return {"id": store.create(x.name, c.code, x.bio, c.today(), chosen, index)}
+        chosen, compared = known_markets(x.markets), indexes_of(c, x.indexes)
+        return {"id": store.create(x.name, c.code, x.bio, c.today(), chosen, compared)}
 
     @api.get("/api/baskets/{basket_id}")
     def show(basket_id: int) -> dict[str, Any]:
         b, c = find(basket_id)
         events, known, today = store.events(basket_id), store.assets(basket_id), c.today()
-        closes, index = store.prices(basket_id), index_prices(b)
+        closes, compared = store.prices(basket_id), index_prices(b)
         rows, money = overview.assets(events, closes, today)
         did = {x["symbol"]: x for x in overview.contributions(events, closes, today)}
         units = overview.money_lines(events, closes, today)
@@ -326,11 +353,13 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         # the newest first; on one day, as recorded: the bio, then what the money was for
         log_rows.sort(key=lambda r: (r["day"], r["type"] == "event", r["id"]), reverse=True)
         fetches = store.fetches(basket_id)
-        index_fetch = store.fetches(0).get(index_key(b["index_symbol"], c.code), {"at": None, "error": ""})
 
         # markets close at different hours and holidays: only where all is of one market is a day behind already old
-        one_market = b["index_symbol"] in c.indexes and all(place(c, s)[0] is c for s in known)
-        oldest = max(index, default=date.min) if one_market else today - timedelta(days=5)
+        one_market = (
+            bool(compared) and set(compared) <= set(c.indexes) and all(place(c, s)[0] is c for s in known)
+        )
+        newest = max((d for x in compared.values() for d in x), default=date.min)
+        oldest = newest if one_market else today - timedelta(days=5)
 
         def about(symbol: str) -> dict[str, Any]:
             """What is known of an asset beside its figures."""
@@ -360,10 +389,8 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             ),
             "contributions": [{"name": known[s].name, **x} for s, x in did.items()],
             "jumps": overview.jumps(events, closes),
-            "chart": overview.chart(events, closes, index, today),
+            "chart": overview.chart(events, closes, compared, today),
             "changelog": log_rows,
-            "index_day": max(index, default=None),
-            "index_error": index_fetch["error"] if events else "",
         }
 
     def late(at: str | None) -> bool:
@@ -372,9 +399,9 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     @api.post("/api/baskets/{basket_id}")
     def change(basket_id: int, x: BasketEdit) -> dict[str, bool]:
         b, c = find(basket_id)
-        index = None if x.index == b["index_symbol"] else index_of(c, x.index)
-        store.change(basket_id, x.name, x.bio, x.note, c.today(), known_markets(x.markets), index)
-        if index:
+        compared = indexes_of(c, x.indexes, b["indexes"])
+        store.change(basket_id, x.name, x.bio, x.note, c.today(), known_markets(x.markets), compared)
+        if {symbol for symbol, _ in compared or ()} - {i["symbol"] for i in b["indexes"]}:
             fetch(basket_id, "")  # only the indexes
         return {"ok": True}
 
@@ -522,7 +549,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             x.note,
         )
         if first:
-            fetch(basket_id, "")  # only the index
+            fetch(basket_id, "")  # only the indexes
         return {"id": i}
 
     @api.post("/api/baskets/{basket_id}/events/{event_id}")
@@ -554,13 +581,15 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     def show_finder(basket_id: int) -> dict[str, Any]:
         """The basket's rules, what they can be made of, how far a scan is, and the last one that finished."""
         _, c = find(basket_id)
+        last = store.last_scan(basket_id)
         return {
             "rules": finder.rules_of(store, basket_id).model_dump(),
             "fields": {k: about for k, (_, about) in yahoo.FIELDS.items()},
             "sectors": yahoo.sectors(),
             "industries": sorted(x for some in yahoo.industries().values() for x in some),
             "job": find_stocks.jobs.get(basket_id, {"running": False, "step": "", "error": ""}),
-            "scan": store.last_scan(basket_id),
+            "scan": last if last and "plan" in last else None,  # older ones have no plan
+            "stale": bool(last and last.get("book") != finder.book(store.events(basket_id))),
             "added": [yahoo_symbol(c, s) for s in store.assets(basket_id)],
         }
 
@@ -635,7 +664,6 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         return {
             "settings": now.model_dump(),
             "models": list(dict.fromkeys([*settings.MODELS, now.model])),
-            "command": settings.claude_config()["command"],
             "home": str(store.home),
             "last_copy": copies[-1].stem.removeprefix("baskets-") if copies else None,
         }

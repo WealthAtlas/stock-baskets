@@ -5,18 +5,19 @@ description: Use when the user wants stocks for a basket in any wording - find s
 
 # Find stocks for a basket
 
-Uses the `baskets` MCP tools. **The app picks, not you.** Its scan screens the whole market by the basket's rules, scores what passes, fits it to what is held, works
-out the amounts, and has each pick checked for news. Never propose a stock from memory or from your own search.
+Uses the `baskets` MCP tools. **The app makes the plan, not you.** Its scan searches the market from a few angles, scores what passes together with the
+basket's own stocks, has the best and what is held checked on the web, and says what to sell, trim, buy and hold, with amounts. Never propose a stock from memory or from your own search.
 
-1. `get_scan`. It has the rules, the last scan and whether one is running. Compare the rules with the bio (`get_basket`) and say what doesn't match.
-2. The filters come from the bio and what is held, at each scan: a wrong result is best mended in the bio (`edit_basket`, after a yes). `set_rules` changes the number of
-   stocks and the most in one, or sets the user's own filters.
-3. No scan from today, or the cash or rules changed since: `start_scan`. It takes a few minutes; read `get_scan` until `job.running` is false.
-4. Report the picks as they are, with score, amount and Claude's verdict. Say first what limits the result: `job.error`, more stocks passed than were read, picks
-   without a check, `not_compared`, `bio_error`. When few were picked, `why_not` says which rule or limit is behind it.
-5. The user asks for more on one: `get_figures` and a web search, for and against, with sources and dates.
-6. A stock the user names themselves: look for it in the scan, with its score and `why_not`. Not there: `get_figures`, and which rule it fails.
-7. For those the user picks: `add_pick`. The user buys at the broker; record it with `basket-record`, with the reason and what would make them sell as its `why`.
+1. `get_scan`. It has the rules, the last scan and whether one is running. Compare the searches (`rules.angles`) with the bio (`get_basket`) and say what doesn't match.
+2. The searches come from the bio and what is held: a wrong result is best mended in the bio (`edit_basket`, after a yes). `set_rules` changes the number of
+   stocks and the limits, or sets the user's own search.
+3. No scan from today, `stale`, or the rules changed since: `start_scan`. It takes a few minutes; read `get_scan` until `job.running` is false.
+4. Report the `plan` as it is, sales first, with amount, score, reason and Claude's check. Say first what limits it: `job.error`, `unpriced`, lines without a check,
+   `not_compared`, `bio_error`, fewer buys than free places. Then `now` against `after`: volatility, largest stock and sector, cash.
+5. Then the `comparison`, as advice: above all where it disagrees with the plan.
+6. The user asks for more on one: `get_figures` and a web search, for and against, with sources and dates.
+7. A stock the user names themselves: look for it in the plan and in `others`, with its score and `why_not`. Not there: offer `add_asset`, so that the next scan scores and checks it.
+8. For those the user picks: `add_pick`. The user trades at the broker; record it with `basket-record`, with the reason and what would make them sell as its `why`, without amounts.
 
 ## Rules
 

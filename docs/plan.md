@@ -29,7 +29,7 @@ Scans are built (`architecture.md`, "Finding stocks"). Left:
 0. [ ] **Scan all markets of a basket**, each screened by itself, with prices, turnover and size converted. Leave US and UK companies out of the German list, judge turnover on the listing
    that is bought, allow part shares, and count the broker's fees and currency exchange (ask the user for their Revolut plan).
 1. [ ] What is held gets the same daily: score, trend, a sell level from its own volatility, and Claude on its news. This is where phase 2 gets its alerts from.
-2. [ ] **Every scan is saved, the rejected stocks too (done), and compared with the index after 1, 3 and 6 months (to build).** This is how to find out whether Claude's advice is worth following. It can only be judged on days after
+2. [ ] **Every scan is saved, the rejected stocks too (done), and compared with the indexes after 1, 3 and 6 months (to build).** This is how to find out whether Claude's advice is worth following. It can only be judged on days after
    the advice: a model may remember how past ones turned out.
 
 ## Phase 4: timing

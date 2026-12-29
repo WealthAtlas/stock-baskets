@@ -9,9 +9,9 @@ apps read as one: its colours, type and glass are in `theme.ts`. The frame is `L
 | A button that waits for the server | MUI `Button` with `loading`, and `usePost` |
 | A form | `FormDialog` with `Field`s. It stays open and says why when saving failed |
 | A table | `DataTable`: columns, rows, an empty message |
-| Choosing a stock by name | `StockPicker` |
+| Choosing a stock by name; several to compare with | `StockPicker`; `ComparePicker`, through `MarketsAndIndex` |
 | Where a basket buys and what it is compared with | `MarketsAndIndex` |
-| Lines over time; money against what was put in; parts of a whole | `Lines`; `MoneyLines`; `Pie`, all in `Chart.tsx`. No other chart library |
+| Lines over time; a basket against its indexes; money against what was put in; parts of a whole | `Lines`; `GrowthLines`; `MoneyLines`; `Pie`, all in `Chart.tsx`. No other chart library |
 | A page's title with its buttons and the way back | `PageHead` |
 | A titled card. `padded` for anything but a table | `Section` |
 | A page's figures: the main one large, the rest on a strip | `StatRow`; `StatStrip` and `Stat` by themselves |

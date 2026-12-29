@@ -177,7 +177,7 @@ export function TradeDialog({
         value={note}
         onChange={e => setNote(e.target.value)}
         multiline
-        helperText="Stays in the changelog. Claude checks it when you ask for a review."
+        helperText="Stays in the changelog. Claude reads it at each scan and searches the web on it, so leave out quantities and amounts."
       />
       <AddCapital missing={missing} currency={b.currency} checked={add} onChange={setAdd} />
     </FormDialog>
@@ -347,20 +347,21 @@ export function EventDialog({
   );
 }
 
-/** Name, bio, markets and index; or deletes the whole basket. */
+/** Name, bio, markets and indexes; or deletes the whole basket. */
 export function BioDialog({ basket: b, onSaved, onClose }: Props) {
   const nav = useNavigate();
   const [sure, setSure] = useState(false);
   const { busy, err, post } = usePost();
   const [x, setX] = useState({ name: b.name, bio: b.bio, note: '' });
   const [markets, setMarkets] = useState(b.markets);
-  const [index, setIndex] = useState<Found | null>({ symbol: b.index_symbol, name: b.index_label });
+  const [indexes, setIndexes] = useState<Found[]>(b.indexes);
   const field = (k: keyof typeof x) => ({
     value: x[k],
     onChange: (e: Change) => setX({ ...x, [k]: e.target.value }),
   });
   const save = async () => {
-    if (await post(`/baskets/${b.id}`, { ...x, markets, index: index?.symbol ?? '' })) onSaved();
+    const body = { ...x, markets, indexes: indexes.map(i => i.symbol) };
+    if (await post(`/baskets/${b.id}`, body)) onSaved();
   };
   const remove = async () => {
     if (!sure) return setSure(true);
@@ -393,8 +394,8 @@ export function BioDialog({ basket: b, onSaved, onClose }: Props) {
         currency={b.currency}
         markets={markets}
         onMarkets={setMarkets}
-        index={index}
-        onIndex={setIndex}
+        indexes={indexes}
+        onIndexes={setIndexes}
       />
     </FormDialog>
   );

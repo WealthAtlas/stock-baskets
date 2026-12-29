@@ -1,4 +1,4 @@
-"""Runs Claude through the Claude Code CLI (configs/claude.yaml, and the Settings page) on the user's subscription.
+"""Runs Claude through the Claude Code CLI (the Settings page; until it is changed there, configs/claude.yaml) on the user's subscription.
 
 Locked down: web search as its only tool, no settings, hooks, plugins or MCP servers, no saved session, in an empty temp folder.
 """
@@ -23,31 +23,31 @@ TIMEOUT_S = 300
 
 
 def ask(
-    prompt: str, system: str, schema: dict[str, Any], search: bool, model: str, effort: str
+    prompt: str, system: str, schema: dict[str, Any], search: bool, command: str, model: str, effort: str
 ) -> tuple[dict[str, Any], int]:
     """Claude's answer in the shape of `schema`, and how many web searches it made. Raises RuntimeError."""
     return logs.call(
         "Claude",
         f"{model}, {effort}: {prompt.splitlines()[0][:80]}",
-        lambda: _run(prompt, system, schema, search, model, effort),
+        lambda: _run(prompt, system, schema, search, command, model, effort),
         lambda x: x[0],
         f"{system}\n\n{prompt}",
     )
 
 
 def _run(
-    prompt: str, system: str, schema: dict[str, Any], search: bool, model: str, effort: str
+    prompt: str, system: str, schema: dict[str, Any], search: bool, command: str, model: str, effort: str
 ) -> tuple[dict[str, Any], int]:
     c = claude_config()
     env = {k: v for k, v in os.environ.items() if k not in _DROP_ENV}
     env["PATH"] = os.pathsep.join([env.get("PATH", ""), *(str(Path(d).expanduser()) for d in _EXTRA_PATH)])
-    command = shlex.split(c["command"])
-    exe = shutil.which(os.path.expanduser(command[0]), path=env["PATH"])
+    words = shlex.split(command)
+    exe = shutil.which(os.path.expanduser(words[0]), path=env["PATH"])
     if not exe:
-        raise RuntimeError(f"Command not found: {command[0]} (configs/claude.yaml)")
+        raise RuntimeError(f"Command not found: {words[0]}. Change it under Settings")
     tools = "WebSearch" if search else ""
     argv = [
-        exe, *command[1:], "-p",
+        exe, *words[1:], "-p",
         "--output-format", "json",
         "--model", model,
         "--effort", effort,

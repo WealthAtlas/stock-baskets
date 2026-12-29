@@ -1,13 +1,13 @@
-"""Picks stocks for one basket: from the figures and prices of all candidates to scores, picks and amounts. The same data always gives the
-same picks. What Claude finds afterwards can only take a stock out (`against`): then the next best takes its place.
+"""Scores stocks and picks for one basket: from the figures and prices of all candidates to scores, a shortlist for Claude to check, and picks.
+The same data always gives the same ones. What Claude finds can only take a stock out (`against`). Amounts are in `plan.py`.
 
 Reject what can't be judged or held, score the rest on four things, then go down the list and take the best that fit the basket.
 The score is an ordering, not a forecast: it has not been tested on past data (docs/plan.md, phase 4).
 """
 
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from statistics import fmean, stdev
 from typing import Any
@@ -56,13 +56,14 @@ class Row:
     scores: dict[str, float | None] = field(default_factory=dict)  # 0 to 100: better than this % of its peers
     score: float | None = None
     held: bool = False
+    own: bool = False  # in the basket, not bought yet
+    angles: list[str] = field(default_factory=list)  # the searches that found it
+    problem: str = ""  # why it can't be judged or bought, whatever the others are
+    results: str = ""  # due too soon to buy now
     picked: bool = False
     why_not: str = ""
     correlation: float | None = None  # the highest with anything in the basket or picked before it
     correlated_with: str = ""
-    share: float | None = None  # % of the money to invest now
-    quantity: int | None = None
-    amount: float | None = None
 
 
 def returns(closes: Mapping[date, float]) -> dict[date, float]:
@@ -70,11 +71,16 @@ def returns(closes: Mapping[date, float]) -> dict[date, float]:
     return {b: closes[b] / closes[a] - 1 for a, b in zip(days, days[1:], strict=False)}
 
 
+def volatility(moves: Sequence[float]) -> float | None:
+    """Of daily returns in the last year, in % a year."""
+    last = moves[-YEAR:]
+    return stdev(last) * math.sqrt(YEAR) * 100 if len(last) >= COMMON_DAYS else None
+
+
 def measures(c: Candidate) -> dict[str, float | None]:
     f = c.figures
     days = sorted(c.closes)
     prices = [c.closes[d] for d in days]
-    moves = list(returns(c.closes).values())[-YEAR:]
 
     def change(start: int, end: int) -> float | None:
         """In %, between two moments, in days of trading before the last."""
@@ -101,7 +107,7 @@ def measures(c: Candidate) -> dict[str, float | None]:
         "return_12m": change(YEAR, MONTH),
         "return_6m": change(YEAR // 2, MONTH),
         "above_200d": (prices[-1] / average - 1) * 100 if average else None,
-        "volatility": stdev(moves) * math.sqrt(YEAR) * 100 if len(moves) >= COMMON_DAYS else None,
+        "volatility": volatility(list(returns(c.closes).values())),
         "turnover": c.turnover,
     }
 
@@ -141,8 +147,8 @@ def give_scores(rows: Sequence[Row]) -> None:
         r.score = fmean(four) if len(four) == len(SCORES) else None
 
 
-def unfit(c: Candidate, m: Mapping[str, float | None], limits: Limits, today: date) -> str:
-    """Why a stock is not even scored, or ""."""
+def unfit(c: Candidate, m: Mapping[str, float | None], limits: Limits) -> str:
+    """Why a stock can't be judged or held, or ""."""
     if c.figures.get("price") is None:
         return "No price"
     if m["return_12m"] is None or m["volatility"] is None:
@@ -151,6 +157,10 @@ def unfit(c: Candidate, m: Mapping[str, float | None], limits: Limits, today: da
         return "Too little traded"
     if m["volatility"] > limits.max_volatility:
         return f"Moves too much: {m['volatility']:.0f}% a year"
+    return ""
+
+
+def results_soon(c: Candidate, limits: Limits, today: date) -> str:
     results = c.figures.get("results_expected")
     if results and today <= date.fromisoformat(results) <= today + timedelta(days=limits.results_days):
         return f"Results expected on {date.fromisoformat(results):%-d %b}"
@@ -168,118 +178,111 @@ def correlation(a: Mapping[date, float], b: Mapping[date, float]) -> float | Non
     return sum((i - mx) * (j - my) for i, j in zip(x, y, strict=True)) / spread if spread else None
 
 
-def split_money(volatility: Mapping[str, float], cash: float, most: float) -> dict[str, float]:
-    """Less for a stock that moves more, so that each brings about the same risk. None gets over `most`: the rest goes to the others."""
-    out: dict[str, float] = {}
-    open_, left = dict(volatility), cash
-    while open_:
-        total = sum(1 / v for v in open_.values())
-        parts = {s: left / v / total for s, v in open_.items()}
-        over = [s for s, x in parts.items() if x > most]
-        if not over:
-            return out | parts
-        for s in over:
-            out[s] = most
-            left -= most
-            del open_[s]
-    return out
-
-
 @dataclass(frozen=True)
 class Basket:
     """What the picks must fit."""
 
     held: Mapping[str, str]  # what is held, by the screener's symbol: its sector, "" if unknown
-    cash: float
-    value: float | None
     stocks: int  # how many the user wants to hold
-    max_share: float  # % of the basket in one stock
+
+    @property
+    def places(self) -> int:
+        return max(0, self.stocks - len(self.held))
+
+    @property
+    def per_sector(self) -> int:
+        return max(1, math.ceil(self.stocks / 3))
 
 
-def rank(
-    candidates: Sequence[Candidate],
-    basket: Basket,
-    held_closes: Mapping[str, Mapping[date, float]],
-    limits: Limits,
-    today: date,
-    against: Mapping[str, str] | None = None,
+Moves = Mapping[str, Mapping[date, float]]  # symbol -> day -> the return of that day
+
+
+def score(
+    candidates: Sequence[Candidate], held: Collection[str], own: Collection[str], limits: Limits, today: date
 ) -> list[Row]:
-    """Every candidate, the best first and those without a score last. `against`: stocks that may not be picked, and why. They are
-    still scored, so that the others keep theirs."""
-    by_symbol = {c.symbol: c for c in candidates}
+    """Every candidate, the best first and those without a score last. `own`: in the basket, not bought yet."""
     rows = []
     for c in candidates:
         m, f = measures(c), c.figures
         row = Row(c.symbol, f.get("name") or "", f.get("sector") or "", f.get("price"), m)
-        row.held = c.symbol in basket.held
-        row.why_not = unfit(c, m, limits, today)
+        row.held, row.own = c.symbol in held, c.symbol in own
+        row.problem, row.results = unfit(c, m, limits), results_soon(c, limits, today)
         rows.append(row)
-    # what can't be bought would only distort the comparison; what is held is compared, whatever is wrong with it
-    scored = [r for r in rows if not r.why_not or r.held]
+    # what can't be bought would only distort the comparison; the basket's own stocks are compared, whatever is wrong with them
+    scored = [r for r in rows if r.held or r.own or not (r.problem or r.results)]
     give_scores(scored)
     for r in scored:
-        if r.score is None and not r.why_not:
+        if r.score is None and not r.problem:
             missing = [name for name in SCORES if r.scores[name] is None]
-            r.why_not = f"Too few figures for {', '.join(missing)}"
-        if r.held:
-            r.why_not = "Held"
-        elif not r.why_not:
-            r.why_not = (against or {}).get(r.symbol, "")
-    rows.sort(key=lambda r: (r.score is None, -(r.score or 0), r.symbol))
-
-    moves = {s: returns(closes) for s, closes in held_closes.items() if s in basket.held}
-    _pick(rows, basket, {s: returns(c.closes) for s, c in by_symbol.items()}, moves)
-    return rows
+            r.problem = f"Too few figures for {', '.join(missing)}"
+    for r in rows:
+        r.why_not = "Held" if r.held else r.problem or r.results
+    return sorted(rows, key=lambda r: (r.score is None, -(r.score or 0), r.symbol))
 
 
-def _pick(
-    rows: list[Row],
-    basket: Basket,
-    moves: Mapping[str, Mapping[date, float]],
-    held: Mapping[str, Mapping[date, float]],
-) -> None:
-    """Again without each stock of which not even one share fits in its amount, until all picks can be bought."""
-    too_dear: set[str] = set()
-    fit = [r for r in rows if not r.why_not]
-    while True:
-        places = max(0, basket.stocks - len(basket.held))
-        per_sector = max(1, math.ceil(basket.stocks / 3))
-        near, sectors = dict(held), list(basket.held.values())
-        picks: list[Row] = []
-        for r in fit:
-            r.picked, r.share, r.quantity, r.amount = False, None, None, None
-            if r.symbol in too_dear:
-                continue
-            found = [(x, s) for s, m in near.items() if (x := correlation(moves[r.symbol], m)) is not None]
-            r.correlation, r.correlated_with = max(found, default=(None, ""))
-            if len(picks) >= places:
-                r.why_not = "Others scored better" if places else "The basket has all its stocks"
-            elif sectors.count(r.sector) >= per_sector and r.sector:
-                r.why_not = f"Already {per_sector} in {r.sector}"
-            elif r.correlation is not None and r.correlation > MAX_CORRELATION:
-                r.why_not = f"Moves with {r.correlated_with}"
-            else:
-                r.why_not, r.picked = "", True
-                picks.append(r)
-                near[r.symbol] = moves[r.symbol]
-                sectors.append(r.sector)
-        if not picks and too_dear:  # the cash buys no share of anything: say what to buy, without amounts
-            for r in fit:
-                r.why_not = ""
-            return _pick(rows, replace(basket, cash=0), moves, held)
-        if not picks or basket.cash <= 0:
-            return
-        most = (basket.value or basket.cash) * basket.max_share / 100
-        parts = split_money({r.symbol: r.measures["volatility"] or 70 for r in picks}, basket.cash, most)
-        dear = [r for r in picks if r.price and parts[r.symbol] < r.price]
-        if dear:
-            r = dear[-1]  # one at a time, the lowest score first: without it the others get more
-            too_dear.add(r.symbol)
-            r.picked, r.why_not = False, "One share costs more than its part of the cash"
-            continue
-        for r in picks:
-            assert r.price
-            r.quantity = int(parts[r.symbol] / r.price)
-            r.amount = r.quantity * r.price
-            r.share = r.amount / basket.cash * 100
-        return
+def in_turns(rows: Sequence[Row]) -> list[Row]:
+    """New stocks that could be bought: the best of each angle, then the second best of each, and so on."""
+    fit = [r for r in rows if not r.why_not and not r.own]
+    lists = [[r for r in fit if a in r.angles] for a in dict.fromkeys(a for r in fit for a in r.angles)]
+    out: dict[str, Row] = {}
+    for i in range(max(map(len, lists), default=0)):
+        for some in lists:
+            if i < len(some):
+                out.setdefault(some[i].symbol, some[i])
+    return list(out.values())
+
+
+def shortlist(
+    rows: Sequence[Row], basket: Basket, moves: Moves, size: int, against: Mapping[str, str]
+) -> list[Row]:
+    """The new stocks that Claude checks: more than there are places, because it may take some out."""
+    full = {s for s in basket.held.values() if list(basket.held.values()).count(s) >= basket.per_sector}
+    fit = []
+    for r in in_turns(rows):
+        if r.symbol in against:
+            r.why_not = against[r.symbol]
+        elif r.sector and r.sector in full:
+            r.why_not = f"Already {basket.per_sector} in {r.sector}"
+        else:
+            fit.append(r)
+    spare = max(0, size - basket.places)
+    chosen = _take(fit, basket, moves, size, max(1, math.ceil((basket.stocks + spare) / 3)))
+    for r in fit:
+        r.why_not = r.why_not or ("" if r in chosen else "Not on the shortlist: others came first")
+    return chosen
+
+
+def pick(rows: Sequence[Row], basket: Basket, moves: Moves, against: Mapping[str, str]) -> list[Row]:
+    """The best of `rows`, which are in the order of their score, for the free places. Can be asked again with more in `against`."""
+    fit = []
+    for r in rows:
+        r.picked = False
+        r.why_not = r.problem or r.results or against.get(r.symbol, "")
+        if not r.why_not:
+            fit.append(r)
+    chosen = _take(fit, basket, moves, basket.places, basket.per_sector)
+    for r in fit:
+        r.picked = r in chosen
+        if not r.picked and not r.why_not:
+            r.why_not = "Others scored better" if basket.places else "The basket has all its stocks"
+    return chosen
+
+
+def _take(fit: Sequence[Row], basket: Basket, moves: Moves, most: int, per_sector: int) -> list[Row]:
+    """Down the list, leaving out what would make the basket one-sided, and saying so."""
+    near = {s: moves[s] for s in basket.held if s in moves}
+    sectors, out = list(basket.held.values()), list[Row]()
+    for r in fit:
+        if len(out) >= most:
+            break
+        found = [(x, s) for s, m in near.items() if (x := correlation(moves[r.symbol], m)) is not None]
+        r.correlation, r.correlated_with = max(found, default=(None, ""))
+        if r.sector and sectors.count(r.sector) >= per_sector:
+            r.why_not = f"Already {per_sector} in {r.sector}"
+        elif r.correlation is not None and r.correlation > MAX_CORRELATION:
+            r.why_not = f"Moves with {r.correlated_with}"
+        else:
+            out.append(r)
+            near[r.symbol] = moves[r.symbol]
+            sectors.append(r.sector)
+    return out

@@ -32,9 +32,10 @@ def capital(events: Sequence[Event], day: date) -> float:
 
 
 def summary(
-    events: Sequence[Event], closes: Closes, index: Mapping[date, float], today: date
+    events: Sequence[Event], closes: Closes, indexes: Mapping[str, Mapping[date, float]], today: date
 ) -> dict[str, Any]:
-    """`as_of` is the day of the oldest price used, None when a price is missing."""
+    """`indexes` are the closes of each one it is compared with. `as_of` is the day of the oldest price used, None when a
+    price is missing."""
     if not events:
         return {
             "value": 0.0,
@@ -44,7 +45,7 @@ def summary(
             "unit_price": None,
             "units": 0.0,
             "growth": None,
-            "index_growth": None,
+            "index_growth": dict.fromkeys(indexes),
             "since": None,
             "as_of": None,
         }
@@ -61,7 +62,7 @@ def summary(
         "unit_price": now.unit_price,
         "units": now.units,
         "growth": None if now.unit_price is None else _pct(now.unit_price / START - 1),
-        "index_growth": _pct(change(index, first, today)),
+        "index_growth": {s: _pct(change(x, first, today)) for s, x in indexes.items()},
         "since": first,
         "as_of": None if len(known) < len(days) else min(known, default=today),
     }
@@ -95,22 +96,23 @@ def assets(
 
 
 def chart(
-    events: Sequence[Event], closes: Closes, index: Mapping[date, float], today: date
+    events: Sequence[Event], closes: Closes, indexes: Mapping[str, Mapping[date, float]], today: date
 ) -> list[dict[str, Any]]:
-    """The unit price and the index, both 100 at the start, the value and the capital, on each day the market was open."""
+    """The unit price and each index, all 100 at the start, the value and the capital, on each day that an index has a close.
+    Without one, on the days that the stocks have."""
     if not events:
         return []
     first = min(e.day for e in events)
-    open_days = index or {d for of_one in closes.values() for d in of_one}
+    open_days = {d for x in indexes.values() for d in x} or {d for x in closes.values() for d in x}
     days = sorted({first, today, *(d for d in open_days if first <= d <= today)})
     out = []
     for p in history(events, closes, days):
-        moved = change(index, first, p.day)
+        moved = {s: change(x, first, p.day) for s, x in indexes.items()}
         out.append(
             {
                 "day": p.day,
                 "basket": p.unit_price,
-                "index": None if moved is None else START * (1 + moved),
+                "indexes": {s: None if m is None else START * (1 + m) for s, m in moved.items()},
                 "value": p.value,
                 "capital": capital(events, p.day),
             }

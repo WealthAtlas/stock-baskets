@@ -17,6 +17,17 @@ export interface Market {
   indexes: Found[];
 }
 
+/** An index, stock or fund that a basket is compared with, over the same time. */
+export interface Compared {
+  /** Yahoo's */
+  symbol: string;
+  name: string;
+  growth: number | null;
+  /** of its last price */
+  day: string | null;
+  error: string;
+}
+
 /** A basket in the list. Growth is in percent; null is unknown. */
 export interface Summary {
   id: number;
@@ -25,9 +36,8 @@ export interface Summary {
   bio: string;
   /** where it buys: the codes of the markets */
   markets: string[];
-  /** Yahoo's symbol */
-  index_symbol: string;
-  index_label: string;
+  /** in the user's order; can be none */
+  indexes: Compared[];
   value: number | null;
   /** what was put in, less what was taken out */
   capital: number;
@@ -38,7 +48,6 @@ export interface Summary {
   units: number | null;
   unit_price: number | null;
   growth: number | null;
-  index_growth: number | null;
   since: string | null;
   /** the day of the oldest price behind the value */
   as_of: string | null;
@@ -54,7 +63,7 @@ export interface Asset {
   currency: string;
   price: number | null;
   price_day: string | null;
-  /** much older than the index */
+  /** much older than the prices of the others */
   price_old: boolean;
   prices_error: string;
   prices_late: boolean;
@@ -76,11 +85,12 @@ export interface Slice {
   share: number;
 }
 
-/** One day. The basket's unit price and its index both start at 100. */
+/** One day. The basket's unit price and its indexes all start at 100. */
 export interface Day {
   day: string;
   basket: number | null;
-  index: number | null;
+  /** by their symbol */
+  indexes: Record<string, number | null>;
   value: number | null;
   capital: number;
 }
@@ -146,8 +156,6 @@ export interface Basket extends Summary {
   allocation: Slice[] | null;
   chart: Day[];
   changelog: (BasketEvent | BioChange)[];
-  index_day: string | null;
-  index_error: string;
 }
 
 /** A stock of a market, to choose from. */
@@ -159,59 +167,122 @@ export interface Found {
   market?: string;
 }
 
-/** What a scan of the market looks for. */
-export interface Rules {
-  /** Claude sets filters and sectors from the bio; false when they are the user's own */
-  from_bio: boolean;
+/** One search of a scan. A stock in one of the sectors, or one of the industries, passes; both empty: all. */
+export interface Angle {
+  name: string;
+  why: string;
   filters: { field: string; min: number | null; max: number | null; why: string }[];
-  /** a stock in one of these, or in one of the industries, passes; both empty: all */
   sectors: string[];
   industries: string[];
+}
+
+/** What a scan of the market looks for. The limits are in percent of the basket. */
+export interface Rules {
+  /** Claude sets the searches from the bio; false when it is the user's own, one */
+  from_bio: boolean;
+  angles: Angle[];
   stocks: number;
   max_share: number;
+  max_sector: number;
+  min_cash: number;
   /** what the bio asks and no filter can check */
   not_covered: string[];
 }
 
-/** One stock of a scan. Scores go from 0 to 100; null is unknown. */
-export interface Scanned {
-  symbol: string;
-  name: string;
-  sector: string;
-  price: number | null;
-  scores: Record<string, number | null>;
-  score: number | null;
-  picked: boolean;
-  why_not: string;
-  share: number | null;
-  quantity: number | null;
-  amount: number | null;
+/** What Claude found on the web about one stock, or why not. */
+interface Looked {
   opinion: {
     news: string[];
-    for_it: string[];
-    against_it: string[];
+    /** only of a stock that is not held */
+    for_it?: string[];
+    against_it?: string[];
     sources: string[];
-    verdict: 'fits' | 'wait' | 'skip'; // one to skip is not a pick
+    /** the first three of a stock that could be bought, the others of one that is held */
+    verdict: 'fits' | 'wait' | 'skip' | 'stands' | 'unclear' | 'broken';
     summary: string;
   } | null;
   opinion_error: string;
+  /** the names of the searches that found it */
+  angles: string[];
+}
+
+/** One stock of a scan. Scores go from 0 to 100; null is unknown. */
+export interface Scanned extends Looked {
+  symbol: string;
+  name: string;
+  sector: string;
+  scores: Record<string, number | null>;
+  score: number | null;
+  why_not: string;
+}
+
+export type Verdict = 'sell' | 'trim' | 'look' | 'more' | 'buy' | 'hold';
+
+/** A stock that is held or to buy, and what to do with it. Without a known value of the basket there are no amounts. */
+export interface PlanLine extends Looked {
+  symbol: string;
+  /** its symbol in the basket, "" when it is not held */
+  held_as: string;
+  name: string;
+  sector: string;
+  verdict: Verdict;
+  reason: string;
+  score: number | null;
+  price: number | null;
+  growth: number | null;
+  share_now: number | null;
+  share_after: number | null;
+  quantity: number | null;
+  amount: number | null;
+}
+
+/** How stable the basket is, in percent. */
+export interface Stability {
+  volatility: number | null;
+  /** the largest, and its share */
+  stock: string;
+  stock_share: number | null;
+  sector: string;
+  sector_share: number | null;
+  invested: number | null;
+  cash: number | null;
+}
+
+/** Claude's advice on all of them side by side. */
+export interface Comparison {
+  strongest: { symbol: string; why: string }[];
+  weaker: { held: string; new: string; why: string }[];
+  overlaps: string[];
+  disagrees: string[];
+  summary: string;
 }
 
 export interface Scan {
   at: string;
   /** what it looked for */
   rules: Rules;
-  /** how many stocks passed the filters, and how many of them were read */
-  passed: number;
+  /** the searches, and how many stocks passed each */
+  angles: (Angle & { passed: number })[];
+  /** how many companies were read */
   read: number;
   cash: number;
-  invested: number;
-  /** how many stocks Claude looked at, the skipped ones too */
+  /** of all buys in the plan */
+  to_buy: number;
+  /** how many stocks Claude looked at on the web */
   checked: number;
+  /** held, without a price: then the value of the basket is unknown */
+  unpriced: string[];
   /** why the companies were not compared with the bio, or "" */
   bio_error: string;
-  /** held, but unknown to Yahoo */
+  /** in the basket, but unknown to Yahoo */
   not_compared: string[];
+  /** in percent a year */
+  indexes: { name: string; volatility: number | null }[];
+  plan: PlanLine[];
+  now: Stability;
+  after: Stability;
+  comparison: Comparison | null;
+  comparison_error: string;
   stocks: Scanned[];
 }
 
@@ -223,11 +294,15 @@ export interface Finder {
   industries: string[];
   job: { running: boolean; step: string; error: string };
   scan: Scan | null;
+  /** trades or money were recorded since that scan */
+  stale: boolean;
   /** in the basket already */
   added: string[];
 }
 
 export interface Settings {
+  /** what runs Claude, with its arguments */
+  command: string;
   model: string;
   effort: string;
 }
@@ -235,8 +310,6 @@ export interface Settings {
 export interface SettingsPage {
   settings: Settings;
   models: string[];
-  /** what runs Claude */
-  command: string;
   /** the folder with the data */
   home: string;
   last_copy: string | null;

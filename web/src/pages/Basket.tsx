@@ -2,7 +2,7 @@ import { Alert, Button, Grid, Link as MuiLink, Stack, Tab, Tabs, Typography } fr
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { day, money, pct, points, qty, share, ticker, usePoll, whole, type Basket } from '../api';
-import { Lines, MoneyLines, Pie } from '../Chart';
+import { GrowthLines, MoneyLines, Pie } from '../Chart';
 import { DataTable, Loaded, PageHead, Section, signColor, StatRow } from '../ui';
 import { Changelog } from './Changelog';
 import { AddDialog, BioDialog, MoneyDialog, TradeDialog, type Start } from './dialogs';
@@ -85,7 +85,7 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
       {tab === 'find' && (
         <Find
           b={b}
-          onBuy={start => setOpen({ what: 'buy', start })}
+          onTrade={(what, start) => setOpen({ what, start })}
           onBio={() => setOpen({ what: 'bio' })}
           onCapital={() => setOpen({ what: 'money' })}
           onAdded={reload}
@@ -121,11 +121,13 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
               it under Capital or dividend, or the growth is wrong.
             </Alert>
           ))}
-          {b.index_error && (
-            <Alert severity="warning">
-              No new figures for {b.index_label}: {b.index_error}
-            </Alert>
-          )}
+          {b.indexes
+            .filter(i => i.error)
+            .map(i => (
+              <Alert severity="warning" key={i.symbol}>
+                No new figures for {i.name}: {i.error}
+              </Alert>
+            ))}
           {b.since && (
             <>
               <StatRow
@@ -136,7 +138,7 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
                     color: signColor(b.growth),
                     note: `since ${day(b.since)}`,
                   },
-                  { label: `${b.index_label}, same time`, value: pct(b.index_growth) },
+                  ...b.indexes.map(i => ({ label: `${i.name}, same time`, value: pct(i.growth) })),
                   { label: 'Value', value: whole(b.value, b.currency) },
                   { label: 'Gain', value: whole(b.gain, b.currency), color: signColor(b.gain) },
                   { label: 'Capital put in', value: whole(b.capital, b.currency) },
@@ -154,20 +156,19 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
               />
               <Grid container spacing={3}>
                 <Grid size={{ xs: 12, lg: 8 }}>
-                  <Section title={`Growth against ${b.index_label}`} padded>
-                    <Lines
-                      rows={b.chart}
-                      lines={[
-                        { key: 'basket', label: b.name },
-                        { key: 'index', label: b.index_label },
-                      ]}
-                      axis={String}
-                      format={x => (x == null ? '—' : pct(x - 100))}
-                    />
-                    <Typography variant="caption" color="text.secondary">
-                      Both start at 100. An index leaves out dividends, a fund that reinvests them
-                      (VWRP) has them in, and the basket has those you record.
-                    </Typography>
+                  <Section
+                    title={
+                      b.indexes.length === 1 ? `Growth against ${b.indexes[0].name}` : 'Growth'
+                    }
+                    padded
+                  >
+                    <GrowthLines b={b} />
+                    {b.indexes.length > 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        All start at 100. An index leaves out dividends, a fund that reinvests them
+                        (VWRP) has them in, and the basket has those you record.
+                      </Typography>
+                    )}
                   </Section>
                 </Grid>
                 <Grid size={{ xs: 12, lg: 4 }}>
@@ -183,7 +184,7 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
                   <Section title="Capital and value" padded>
                     <MoneyLines
                       rows={b.chart}
-                      against="capital"
+                      against={r => r.capital}
                       label="Capital"
                       currency={b.currency}
                     />

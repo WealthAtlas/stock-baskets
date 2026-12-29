@@ -25,11 +25,11 @@ is almost always on, but can be offline for 20-30 minutes.
 | Name | "Export manufacturers" |
 | Currency | INR, USD or GBP: the money that is invested |
 | Markets | Where it buys: any of London, the US, Germany and India, whatever its currency. Prices are converted. The user's ISA is at Revolut, in GBP, which buys ASML in Germany (`ASME`, seen in their app on 29 December 2026) |
-| Index | What it is compared with, chosen for each basket: a listed index, or any stock or fund, converted to the basket's currency |
+| Indexes | What it is compared with, chosen for each basket: up to 5 listed indexes, stocks or funds, or none, converted to the basket's currency |
 | Bio | Plain words: what it is after, how long to hold, what to avoid. This replaces a fixed "theme" |
 | Capital | Money the user adds and takes out. Buys are paid from it; sales and dividends go back to it, to invest again or take out |
 | Stocks | Chosen by name from the lists of its markets. Quantity, cost, value, growth, share of the basket |
-| Growth | Of the basket, next to its index over the same time; of each asset; and how much each asset, sold ones too, contributed to it |
+| Growth | Of the basket, next to each of its indexes over the same time; of each asset; and how much each asset, sold ones too, contributed to it |
 | Changelog | Every buy, sell, change of bio, and why |
 
 Example of a bio: *"Mid-size Indian manufacturers winning export orders. Hold 2 to 6 months. No company with more debt than equity."*
@@ -43,8 +43,9 @@ or a review date until alerts act on them: the app asks only for what it uses.
 
 1. **Baskets**: create them, add capital and assets, record buys and sells made at the broker, see growth and the changelog.
 2. **Watching**: check prices, news, results dates and holding time in the background, and send an alert to the phone when it is time to look at a sale or a purchase.
-3. **Finding**: one click. Claude reads the bio and what is held, sets the screener's filters and takes out companies that are something else. The app
-   scores the rest, picks and works out the amounts; Claude checks the news on each pick. The user decides, buys, and records the buy from the pick. From Claude Code the same results can be read and discussed, with skills and MCP tools.
+3. **Finding**: one click. Claude reads the bio and what is held and sets a few searches, each from another angle. The app scores what they find together with the basket's own stocks.
+   Claude checks the best and what is held on the web, the app makes a plan for the whole basket (sell, trim, buy, hold, with amounts), and Claude compares them as advice. The user decides,
+   trades, and records it from the plan. From Claude Code the same results can be read and discussed, with skills and MCP tools.
 4. **Timing**: when to buy, from more advanced logic, news and seasons. Shown as information until it passes a test on past data.
 
 ## Prices
@@ -61,7 +62,7 @@ another changes neither, so growth isn't distorted by money going in or out. Wea
 
 ## Success, and what would be a failure
 
-- **Success:** each basket beats simply buying its index, after costs. Baskets are judged one by one, never as a total. The app shows this plainly, whichever way it goes.
+- **Success:** each basket beats simply buying any of its indexes, after costs. Each is shown by itself, never an average; a basket with none has no such test. Baskets are judged one by one, never as a total. The app shows this plainly, whichever way it goes.
 - **Failure:** so many alerts that they get ignored; a wrong growth figure; a sell signal nobody saw; more time spent on the app than on the investing.
 
 ## Not building

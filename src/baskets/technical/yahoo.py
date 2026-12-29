@@ -134,6 +134,19 @@ def candidates(c: Currency, symbols: list[str], done: Callable[[int], None]) -> 
         return [x for x in pool.map(one, symbols) if x]
 
 
+def index_closes(symbols: list[str]) -> dict[str, dict[date, float]]:
+    """Of indexes, stocks or funds, each in its own currency. Only for how much they move."""
+    if not symbols:
+        return {}
+    table = logs.call(
+        "Yahoo",
+        f"a year of prices of {', '.join(symbols)}",
+        lambda: yfinance.download(symbols, period="1y", auto_adjust=True, progress=False, threads=THREADS),
+        lambda x: f"{len(x)} days",
+    )
+    return {s: history(table, s, False)[0] for s in symbols}
+
+
 def history(table: Any, symbol: str, pence: bool) -> tuple[dict[date, float], float | None]:
     """The closes, adjusted for splits and dividends, and the money traded on a usual day of the last 60."""
     if symbol not in table["Close"]:

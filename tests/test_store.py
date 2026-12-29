@@ -227,11 +227,11 @@ def test_an_earlier_bio_is_kept_with_why_it_changed(s: Store) -> None:
         ("Low debt", "Orders dried up"),
     ]
     (b,) = s.baskets()
-    assert (b["name"], b["bio"], b["markets"], b["index_symbol"]) == (
+    assert (b["name"], b["bio"], b["markets"], b["indexes"]) == (
         "Exporters 2",
         "Low debt",
         ["INR"],
-        "^CRSLDX",
+        [{"symbol": "^CRSLDX", "name": "Nifty 500"}],
     )
 
 
@@ -286,7 +286,7 @@ def test_the_data_of_the_first_version_is_kept(tmp_path: Path) -> None:
     assert s.prices(1) == {}  # adjusted for splits, so not what was paid that day: fetched again
     s.delete(1, 1, WED)  # the capital that came with the buy still belongs to it
     assert s.events(1) == []
-    with sqlite3.connect(tmp_path / "before-version-5.db") as c:
+    with sqlite3.connect(tmp_path / "before-version-6.db") as c:
         assert c.execute("SELECT close FROM closes").fetchall() == [(50,)]
     assert [b["id"] for b in Store(tmp_path).baskets()] == [1, 2]  # opened again: nothing more to do
 
@@ -306,7 +306,7 @@ def test_the_first_tables_of_version_1_lose_the_plan_columns(tmp_path: Path) -> 
             reason TEXT NOT NULL, sell_condition TEXT NOT NULL, sell_below REAL, sell_above REAL, review_date TEXT, added TEXT NOT NULL,
             PRIMARY KEY (basket_id, symbol));
           INSERT INTO assets SELECT basket_id, symbol, name, kind, script, 'Orders', '', 80.0, NULL, NULL, added FROM x;
-          DROP TABLE x; DROP TABLE rules; DROP TABLE scans;
+          DROP TABLE x; DROP TABLE rules; DROP TABLE scans; DROP TABLE compared;
           PRAGMA user_version = 1;""")
     with pytest.raises(TypeError):
         s.assets(1)  # what broke the basket's page
@@ -315,7 +315,7 @@ def test_the_first_tables_of_version_1_lose_the_plan_columns(tmp_path: Path) -> 
     assert [e.note for e in s.events(1) if e.kind == "buy"] == ["Cheap. Orders. Sell below 80"]
     s.add_asset(1, Asset("C"), date(2026, 12, 29))
     assert s.rules(1) is None and s.last_scan(1) is None
-    with sqlite3.connect(tmp_path / "before-version-5.db") as c:
+    with sqlite3.connect(tmp_path / "before-version-6.db") as c:
         assert c.execute("SELECT reason FROM assets").fetchall() == [("Orders",), ("Orders",)]
 
 
@@ -340,6 +340,7 @@ def test_the_prices_of_an_index_move_to_its_own_symbol(tmp_path: Path) -> None:
     with sqlite3.connect(s.file) as c:
         c.execute("INSERT INTO prices VALUES (0, 'INR', '2026-12-28', 100, 1, 0)")
         c.execute("INSERT INTO fetches VALUES (0, 'INR', '2026-12-01', NULL, '')")
+        c.execute("DROP TABLE compared")
         c.execute("PRAGMA user_version = 3")
     s = Store(tmp_path)
     assert s.prices(0) == {"^CRSLDX INR": {date(2026, 12, 28): 100}} and list(s.fetches(0)) == ["^CRSLDX INR"]
@@ -350,8 +351,8 @@ def test_baskets_keep_their_market_and_index_when_these_become_a_choice(tmp_path
     for name, currency in (("Cars", "INR"), ("UK", "GBP")):
         s.create(name, currency, "", MON)
     with sqlite3.connect(s.file) as c:  # as version 4 had it
-        for column in ("markets", "index_symbol", "index_label"):
-            c.execute(f"ALTER TABLE baskets DROP COLUMN {column}")
+        c.execute("ALTER TABLE baskets DROP COLUMN markets")
+        c.execute("DROP TABLE compared")
         c.execute(
             """INSERT INTO settings VALUES ('index', '{"INR": "^NSEI", "GBP": "^FTAS"}'), ('model', '"m"')"""
         )
@@ -360,17 +361,32 @@ def test_baskets_keep_their_market_and_index_when_these_become_a_choice(tmp_path
         )
         c.execute("PRAGMA user_version = 4")
     s = Store(tmp_path)
-    assert [(b["markets"], b["index_symbol"], b["index_label"]) for b in s.baskets()] == [
-        (["INR"], "^NSEI", "Nifty 50"),
-        (["GBP"], "^FTAS", "FTSE All-Share"),
+    assert [(b["markets"], b["indexes"]) for b in s.baskets()] == [
+        (["INR"], [{"symbol": "^NSEI", "name": "Nifty 50"}]),
+        (["GBP"], [{"symbol": "^FTAS", "name": "FTSE All-Share"}]),
     ]
     day = date(2026, 12, 28)
     assert s.prices(0) == {"^NSEI INR": {day: 100}, "^FTAS GBP": {day: 5}} and s.settings() == {"model": "m"}
 
 
+def test_the_chosen_index_and_its_prices_stay_when_there_can_be_several(tmp_path: Path) -> None:
+    s = Store(tmp_path)
+    s.create("ISA", "GBP", "", MON, ["USD", "EUR"])
+    with sqlite3.connect(s.file) as c:  # as version 5 had it
+        c.execute("DROP TABLE compared")
+        for column, value in (("index_symbol", "AAPL"), ("index_label", "Apple")):
+            c.execute(f"ALTER TABLE baskets ADD COLUMN {column} TEXT NOT NULL DEFAULT '{value}'")
+        c.execute("INSERT INTO prices VALUES (0, 'AAPL GBP', '2026-12-28', 100, 1, 0)")
+        c.execute("PRAGMA user_version = 5")
+    s = Store(tmp_path)
+    (b,) = s.baskets()
+    assert (b["markets"], b["indexes"]) == (["USD", "EUR"], [{"symbol": "AAPL", "name": "Apple"}])
+    assert s.prices(0) == {"AAPL GBP": {date(2026, 12, 28): 100}}
+
+
 def test_one_index_is_kept_apart_for_each_currency(s: Store) -> None:
     for currency in ("GBP", "USD", "GBP"):
-        i = s.create(currency, currency, "", MON, ["USD"], ("AAPL", "Apple"))
+        i = s.create(currency, currency, "", MON, ["USD"], [("AAPL", "Apple")])
         s.record(i, "money_in", MON, 5, WED)
     found = {x.symbol: x for x in s.sources() if not x.basket_id}
     assert sorted(found) == ["AAPL GBP", "AAPL USD"]

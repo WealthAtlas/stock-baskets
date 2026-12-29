@@ -11,14 +11,14 @@ function NewBasket({ onClose }: { onClose: () => void }) {
   const { busy, err, post } = usePost();
   const [x, setX] = useState({ name: '', currency: '', bio: '' });
   const [markets, setMarkets] = useState<string[]>([]);
-  const [index, setIndex] = useState<Found | null>(null);
+  const [indexes, setIndexes] = useState<Found[]>([]);
   const set = (k: keyof typeof x) => (e: { target: { value: string } }) =>
     setX({ ...x, [k]: e.target.value });
   const save = async () => {
     const made = await post<{ id: number }>('/baskets', {
       ...x,
       markets,
-      index: index?.symbol ?? '',
+      indexes: indexes.map(i => i.symbol),
     });
     // with a bio, the next step is to find stocks for it
     if (made) void nav(`/baskets/${made.id}${x.bio.trim() ? '/find' : ''}`);
@@ -40,8 +40,9 @@ function NewBasket({ onClose }: { onClose: () => void }) {
         onChange={e => {
           const code = e.target.value;
           setX({ ...x, currency: code });
-          setMarkets(currencies?.find(c => c.code === code)?.markets ?? []);
-          setIndex(currencies?.find(c => c.code === code)?.index ?? null);
+          const start = currencies?.find(c => c.code === code);
+          setMarkets(start?.markets ?? []);
+          setIndexes(start ? [start.index] : []);
         }}
         required
         helperText="Of the money you invest. It can't be changed later."
@@ -57,8 +58,8 @@ function NewBasket({ onClose }: { onClose: () => void }) {
           currency={x.currency}
           markets={markets}
           onMarkets={setMarkets}
-          index={index}
-          onIndex={setIndex}
+          indexes={indexes}
+          onIndexes={setIndexes}
         />
       )}
       <Field
@@ -111,9 +112,16 @@ export default function Baskets() {
                   cell: b => pct(b.growth),
                 },
                 {
-                  head: 'Index, same time',
+                  head: 'Compared with, same time',
                   num: true,
-                  cell: b => `${b.index_label} ${pct(b.index_growth)}`,
+                  cell: b =>
+                    b.indexes.length
+                      ? b.indexes.map(i => (
+                          <div key={i.symbol}>
+                            {i.name} {pct(i.growth)}
+                          </div>
+                        ))
+                      : '—',
                 },
                 { head: 'Since', num: true, cell: b => day(b.since) },
               ]}

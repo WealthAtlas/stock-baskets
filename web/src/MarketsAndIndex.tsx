@@ -7,22 +7,22 @@ import {
   FormLabel,
 } from '@mui/material';
 import { usePoll, type Found, type Market } from './api';
-import { StockPicker } from './StockPicker';
+import { ComparePicker } from './StockPicker';
 
 /** Where a basket buys, and what it is compared with. */
 export function MarketsAndIndex({
   currency,
   markets,
   onMarkets,
-  index,
-  onIndex,
+  indexes,
+  onIndexes,
 }: {
   currency: string;
   /** by their currency */
   markets: string[];
   onMarkets: (codes: string[]) => void;
-  index: Found | null;
-  onIndex: (index: Found | null) => void;
+  indexes: Found[];
+  onIndexes: (indexes: Found[]) => void;
 }) {
   const { data } = usePoll<Market[]>('/markets', 3_600_000);
   const all = data ?? [];
@@ -55,15 +55,12 @@ export function MarketsAndIndex({
           Prices of the others are converted to {currency}, at each day&apos;s rate.
         </FormHelperText>
       </FormControl>
-      <StockPicker
-        label="Compare with"
+      <ComparePicker
         currency={currency}
         markets={all.map(m => m.code)}
-        value={index}
-        onChange={onIndex}
+        value={indexes}
+        onChange={onIndexes}
         known={homeFirst.flatMap(m => m.indexes)}
-        anySymbol
-        helperText={`An index, or any stock or fund, in ${currency}. One that is not in the list: type its symbol, such as VUSA.L or SPY.US.`}
       />
     </>
   );

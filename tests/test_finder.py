@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_ranking import stock
 
-from baskets.advisor import belongs, opinion, rules
+from baskets.advisor import belongs, comparison, holding, opinion, rules
 from baskets.business.changes import Refused
 from baskets.technical import claude, finder, scripts, yahoo
 from baskets.technical.config import currencies
@@ -19,6 +19,14 @@ from baskets.technical.store import Asset, Store
 
 INR = currencies()["INR"]
 TODAY = INR.today()
+STANDS = {"news": [], "sources": [], "verdict": "stands", "summary": "Fine"}
+COMPARED: dict[str, Any] = {
+    "strongest": [],
+    "weaker": [],
+    "overlaps": [],
+    "disagrees": [],
+    "summary": "All alike",
+}
 GOOD = {"news": [], "for_it": [], "against_it": [], "sources": [], "verdict": "skip", "summary": "Fraud"}
 
 
@@ -29,6 +37,7 @@ def s(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Store:
     monkeypatch.setattr(
         yahoo, "candidates", lambda _, wanted, done: [market[x] for x in wanted if x in market]
     )
+    monkeypatch.setattr(yahoo, "index_closes", lambda symbols: {})
     s = Store(tmp_path)
     s.create("Exporters", "INR", "Win export orders", TODAY)
     s.add_asset(1, Asset("HELD"), TODAY)
@@ -45,8 +54,16 @@ def s(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Store:
 def answers(monkeypatch: pytest.MonkeyPatch, **by_question: Any) -> list[tuple[str, str]]:
     """What Claude says to each question: an answer, or a function of the prompt. Returns what it was asked."""
     asked: list[tuple[str, str]] = []
-    names = {q.QUESTION.system: q.__name__.split(".")[-1] for q in (belongs, opinion, rules)}
-    usual = {"belongs": {"out": []}, "opinion": {**GOOD, "verdict": "fits"}, **by_question}
+    names = {
+        q.QUESTION.system: q.__name__.split(".")[-1] for q in (belongs, comparison, holding, opinion, rules)
+    }
+    usual = {
+        "belongs": {"out": []},
+        "opinion": {**GOOD, "verdict": "fits"},
+        "holding": STANDS,
+        "comparison": COMPARED,
+    }
+    usual |= by_question
 
     def ask(prompt: str, system: str, *_: Any) -> tuple[dict[str, Any], int]:
         asked.append((names[system], prompt))
@@ -64,7 +81,7 @@ def go(s: Store) -> tuple[dict[str, Any], dict[str, Any]]:
     return f.jobs[1], s.last_scan(1) or {}
 
 
-def test_a_pick_that_claude_skips_gives_its_place_to_the_next(
+def test_a_scan_makes_a_plan_and_a_skipped_stock_is_not_in_it(
     s: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def check(prompt: str) -> dict[str, Any]:
@@ -74,29 +91,56 @@ def test_a_pick_that_claude_skips_gives_its_place_to_the_next(
 
     asked = answers(monkeypatch, opinion=check)
     s.save_rules(1, {**(s.rules(1) or {}), "stocks": 3})  # COIN and HELD take two: one place
+    s.record_buy(1, TODAY, "HELD", 1, 100, "New orders", TODAY)
     job, scan = go(s)
     assert job == {"running": False, "step": "", "error": ""}
-    by = {x["symbol"]: x for x in scan["stocks"]}
+    by, plan = ({x["symbol"]: x for x in scan[k]} for k in ("stocks", "plan"))
     assert set(by) == {"A.NS", "B.NS", "HELD.NS"} and scan["not_compared"] == ["COIN"]
     assert by["HELD.NS"]["held"] and by["HELD.NS"]["score"] is not None
-    assert not by["A.NS"]["picked"] and by["A.NS"]["why_not"] == "Claude: Fraud"
-    assert by["A.NS"]["amount"] is None and by["A.NS"]["score"] > by["B.NS"]["score"]
-    assert by["B.NS"]["picked"] and by["B.NS"]["amount"] == 1000  # 20% of the 5,000 that the basket is worth
-    assert by["B.NS"]["opinion"] is None and by["B.NS"]["opinion_error"] == "limit reached"
-    assert (scan["cash"], scan["invested"], scan["checked"]) == (3000, 1000, 1)
-    told = [prompt for question, prompt in asked if question == "opinion"]
-    assert len(told) == 2 and not any(x in t for t in told for x in ("quantity", "amount", "HELD", '"cash"'))
+    assert by["A.NS"]["why_not"] == "Claude: Fraud" and by["A.NS"]["score"] > by["B.NS"]["score"]
+    assert set(plan) == {"HELD.NS", "COIN.NS", "B.NS"}  # no second round: what is left of the shortlist
+    assert plan["B.NS"]["verdict"] == "buy" and plan["B.NS"]["amount"] <= 1000  # 20% of 5,000
+    assert plan["B.NS"]["opinion"] is None and plan["B.NS"]["opinion_error"] == "limit reached"
+    assert (plan["COIN.NS"]["verdict"], plan["COIN.NS"]["held_as"]) == ("look", "COIN")
+    assert "Not scored" in plan["COIN.NS"]["reason"]
+    assert scan["cash"] == 2900 and scan["comparison"]["summary"] == "All alike"
+    # nothing but names, scores and the user's own reason reaches Claude
+    assert [p for q, p in asked if q == "holding" and p.startswith("HELD.NS") and "New orders" in p]
+    assert not any(x in p for _, p in asked for x in ("quantity", "amount", "share_now", '"cash"', "2900"))
 
 
-def test_a_stock_to_wait_for_stays_a_pick_and_questions_are_limited(
+def test_a_stock_not_bought_yet_is_checked_and_can_be_picked(
     s: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answers(monkeypatch, opinion={**GOOD, "verdict": "wait"})
-    monkeypatch.setattr(finder, "MOST_CHECKS", 1)
+    s.add_asset(1, Asset("B"), TODAY)
+    monkeypatch.setattr(yahoo, "screen", lambda *_: (1, ["A.NS"]))
+    asked = answers(monkeypatch)
     _, scan = go(s)
     by = {x["symbol"]: x for x in scan["stocks"]}
-    assert by["A.NS"]["picked"] and by["A.NS"]["opinion"]["verdict"] == "wait"
-    assert by["B.NS"]["picked"] and by["B.NS"]["opinion"] is None
+    assert by["B.NS"]["own"] and by["B.NS"]["angles"] == [] and by["A.NS"]["angles"] == ["Your filters"]
+    assert any(q == "opinion" and p.startswith("B.NS") for q, p in asked)
+    assert {x["symbol"] for x in scan["plan"] if x["verdict"] == "buy"} == {"A.NS", "B.NS"}
+
+
+def test_a_failed_comparison_leaves_the_plan(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(_: str) -> dict[str, Any]:
+        raise RuntimeError("limit reached")
+
+    answers(monkeypatch, comparison=fails)
+    job, scan = go(s)
+    assert job["error"] == "" and scan["plan"]
+    assert (scan["comparison"], scan["comparison_error"]) == (None, "limit reached")
+    named = [{"symbol": x, "why": ""} for x in ("A.NS", "MADEUP")]
+    weaker = [{"held": "HELD.NS", "new": "MADEUP", "why": ""}]
+    answers(monkeypatch, comparison={**COMPARED, "strongest": named, "weaker": weaker})
+    said = go(s)[1]["comparison"]
+    assert (said["strongest"], said["weaker"]) == (named[:1], [])
+
+
+def test_each_search_gets_an_equal_part() -> None:
+    many = [f"A{i}" for i in range(9)]
+    assert finder.share_out([many, ["B0", "A0", "B1"]], 6) == ["A0", "B0", "A1", "B1", "A2", "A3"]
+    assert finder.share_out([["A"], ["A"]], 6) == ["A"] and finder.share_out([], 6) == []
 
 
 def test_a_market_that_did_not_answer_is_no_result(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -105,15 +149,17 @@ def test_a_market_that_did_not_answer_is_no_result(s: Store, monkeypatch: pytest
     assert "only 0 of 3" in job["error"] and scan == {}
 
 
-FROM_BIO = {
+SEARCH = {
+    "name": "cheap",
+    "why": "undervalued",
     "filters": [
         {"field": "pe", "min": None, "max": 25, "why": "not dear"},
         {"field": "roe", "min": None, "max": None, "why": ""},
     ],
     "sectors": ["Industrials"],
     "industries": ["Auto Parts"],
-    "not_covered": ["export orders"],
 }
+FROM_BIO = {"angles": [SEARCH], "not_covered": ["export orders"]}
 
 
 def test_a_scan_starts_from_the_bio_and_what_is_held(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -124,9 +170,11 @@ def test_a_scan_starts_from_the_bio_and_what_is_held(s: Store, monkeypatch: pyte
     question, prompt = asked[0]
     assert question == "rules" and "Win export orders" in prompt and "(HELD)" in prompt
     assert not any(x in prompt for x in ("1000", "3000", "5000"))  # names only
-    r = scan["rules"]
-    assert r["filters"] == [{"field": "pe", "min": None, "max": 25, "why": "not dear"}]
-    assert (r["sectors"], r["stocks"], r["not_covered"]) == (["Industrials"], 2, ["export orders"])
+    r, (a,) = scan["rules"], scan["rules"]["angles"]
+    assert a["name"] == "cheap" and a["filters"] == [
+        {"field": "pe", "min": None, "max": 25, "why": "not dear"}
+    ]
+    assert (a["sectors"], r["stocks"], r["not_covered"]) == (["Industrials"], 2, ["export orders"])
     asked.clear()
     go(s)
     assert [q for q, _ in asked if q == "rules"] == []  # the same bio and stocks: the same filters
@@ -137,9 +185,10 @@ def test_a_scan_starts_from_the_bio_and_what_is_held(s: Store, monkeypatch: pyte
 
 def test_filters_that_let_too_few_pass_are_widened(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
     s.save_rules(1, {"stocks": 2})
-    wrong = {**FROM_BIO, "filters": [{"field": "exports", "min": 1, "max": None, "why": ""}]}
-    wide = {**FROM_BIO, "sectors": []}
-    said = iter([wrong, FROM_BIO, wide])
+    monkeypatch.setattr(finder, "ENOUGH", 1)
+    wrong = {**SEARCH, "name": "wrong", "filters": [{"field": "exports", "min": 1, "max": None, "why": ""}]}
+    wide = {**FROM_BIO, "angles": [{**SEARCH, "sectors": []}, wrong]}
+    said = iter([{**FROM_BIO, "angles": [wrong]}, FROM_BIO, wide])
 
     def screen(c: Any, filters: Any, sectors: list[str], industries: list[str]) -> tuple[int, list[str]]:
         yahoo.query(c, filters, sectors, industries)
@@ -148,7 +197,10 @@ def test_filters_that_let_too_few_pass_are_widened(s: Store, monkeypatch: pytest
     monkeypatch.setattr(yahoo, "screen", screen)
     asked = answers(monkeypatch, rules=lambda _: next(said))
     job, scan = go(s)
-    assert job["error"] == "" and scan["rules"]["sectors"] == [] and scan["passed"] == 6
+    assert job["error"] == ""
+    assert [(a["name"], a["sectors"], a["passed"]) for a in scan["angles"]] == [
+        ("cheap", [], 6)
+    ]  # wrong is left out
     third = [p for q, p in asked if q == "rules"][2]
     assert "No such filter: exports" in third and "only 1 companies pass" in third
 
@@ -177,13 +229,23 @@ def test_what_the_bio_does_not_ask_for_is_not_picked(s: Store, monkeypatch: pyte
 def test_the_users_own_filters_stay_until_the_bio_is_used_again(s: Store) -> None:
     b = s.basket(1)
     assert b
-    finder.save_rules(s, b, Rules(from_bio=False, sectors=["Energy"], stocks=4))
-    assert finder.rules_of(s, 1).sectors == ["Energy"]
-    finder.save_rules(s, b, Rules(stocks=6))
+    assert (
+        finder.rules_of(s, 1).angles[0].filters[0].field == "pe"
+    )  # saved before there were several searches
+    finder.save_rules(s, b, Rules(from_bio=False, sectors=["Energy"], stocks=4, min_cash=10))  # type: ignore[call-arg]
+    finder.save_rules(s, b, Rules(max_sector=50))
     r = finder.rules_of(s, 1)
-    assert (r.from_bio, r.sectors, r.stocks, r.made_for) == (True, [], 6, "")
+    assert (r.angles[0].sectors, r.stocks, r.max_sector, r.min_cash) == (
+        ["Energy"],
+        4,
+        50,
+        10,
+    )  # the rest stays
+    finder.save_rules(s, b, Rules(from_bio=True, stocks=6))
+    r = finder.rules_of(s, 1)
+    assert (r.from_bio, r.angles, r.stocks, r.made_for) == (True, [], 6, "")
     with pytest.raises(Refused, match="no bio"):
-        finder.save_rules(s, {**b, "bio": ""}, Rules())
+        finder.save_rules(s, {**b, "bio": ""}, Rules(from_bio=True))
     with pytest.raises(Refused, match="Add a filter"):
         finder.save_rules(s, b, Rules(from_bio=False))
 
@@ -201,10 +263,7 @@ def test_an_unusable_answer_is_refused() -> None:
     ):
         with pytest.raises(RuntimeError):
             put(opinion.QUESTION, answer, searches)
-    assert (
-        put(rules.QUESTION, {"filters": [], "sectors": [], "industries": [], "not_covered": []}, 0)["sectors"]
-        == []
-    )
+    assert put(rules.QUESTION, {"angles": [], "not_covered": []}, 0)["angles"] == []
 
 
 def test_the_pages_routes(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -215,8 +274,10 @@ def test_the_pages_routes(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
         make_app(s, background=False), base_url="http://127.0.0.1:8770", headers={"X-Baskets": "1"}
     )
     x = web.get("/api/baskets/1/find").json()
-    assert x["rules"]["stocks"] == 10 and x["scan"]["passed"] == 2 and "HELD.NS" in x["added"]
-    assert web.post("/api/baskets/1/find/rules", json={"from_bio": False}).status_code == 400
+    assert x["rules"]["stocks"] == 10 and "HELD.NS" in x["added"] and not x["stale"]
+    s.record(1, "money_in", TODAY, 10, TODAY)
+    assert web.get("/api/baskets/1/find").json()["stale"]
+    assert web.post("/api/baskets/1/find/rules", json={"from_bio": False, "sectors": []}).status_code == 400
     assert (
         web.post(
             "/api/baskets/1/find/rules", json={"from_bio": False, "filters": [{"field": "nope", "min": 1}]}

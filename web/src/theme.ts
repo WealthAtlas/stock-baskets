@@ -33,6 +33,12 @@ const SERIES = {
   dark: ['#6FB0CC', '#73BF8E', '#E0B45E', '#A09CDC', '#E58A80', '#A8C46A', '#D98BB8', '#C4A07E'],
 };
 export const chartColors = (theme: Theme) => SERIES[theme.palette.mode];
+/** The colours of a chart's lines: the one that matters, then up to five beside it. */
+export const lineColors = (theme: Theme) => {
+  const series = chartColors(theme);
+  const { primary, secondary } = theme.palette;
+  return [primary.main, secondary.main, series[3], series[6], series[1], series[4]];
+};
 
 const GLOWS = {
   light: { opacity: 0.8, sea: '#CFF1FB', relief: '#FFE8C2', vegetation: '#DCF3E6' },
