@@ -19,7 +19,7 @@ All free, no key. Checked from this Mac on 29 December 2026 by calling them. Onl
 ## Watch out for
 
 - **Yahoo is not an official API** and `yfinance` can break without notice. Keep it behind one adapter. Its P/E address refuses a plain request (401); the library handles that.
-- **Closes:** ask for them unadjusted for dividends (`auto_adjust=False`), or past values come out too low. They are still adjusted for splits: see "Growth" in `architecture.md`. Confirm both on a stock with a known split.
+- **Closes:** ask for them unadjusted for dividends (`auto_adjust=False`), or past values come out too low. They are still adjusted for splits: see "Growth" in `architecture.md`. Both confirmed on 29 December 2026: NVDA's 10-for-1 (10 June 2024) and RELIANCE's 2-for-1 (28 October 2024) are in the closes before them, and MSFT's dividend of 15 August 2024 is not. `Ticker.history` gives closes and splits in one answer.
 - **One of the 40 (BAGMANE) was not found.** Not looked into. A stock without data must be shown as such.
 - **500 stocks at the speed seen would take about 2 minutes.** Not tried; Yahoo may slow or refuse that many.
 - **P/E rules can't be tested properly on Indian history with this:** 4-5 years of accounts, as they read today and not as first published. Price rules can.

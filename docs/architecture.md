@@ -1,6 +1,6 @@
 # Architecture
 
-A design: nothing is built yet. When code and this file differ, the code wins and this file gets fixed.
+Phase 1 is built; alerts and everything about Claude are still a design. When code and this file differ, the code wins and this file gets fixed.
 
 ## Approaches considered
 
@@ -55,10 +55,14 @@ The one piece of maths that everything rests on. Holdings, value and unit price 
 - **A buy that costs more than the cash in the basket adds the difference as `money_in`**, in the same save: the user only records the buy.
 - Money from a sale stays in the basket as cash until it is used or withdrawn.
 - **Splits:** Yahoo's past closes are already divided by later splits, but quantities typed in at the time are not. So the value on a day uses
-  `quantity held that day x every split ratio after that day x close`. The app finds splits itself and adds the event once per stock and date.
-  On one day, a split comes before trades.
+  `quantity held that day x every split ratio after that day x close`. The app finds splits itself. They are saved with the closes, from the same answer
+  of Yahoo, once per stock and date, and put among a basket's events when these are read. So closes and splits can't disagree.
+- **The order within a day:** splits, then money in, then the rest as recorded.
 - **No close for a day** (holiday, gap): use the last one before it, and say how old it is. No close at all: the value is unknown, not 0.
-- Correcting a mistake: an event can be edited or deleted by the user, and everything is worked out again.
+- **Money that came in or went out while the value was unknown** makes the units and the unit price unknown from then on, until the missing close arrives.
+- **Units move at the day's close**, so the units of today's money can change until the market has closed. The page says so.
+- Correcting a mistake: an event can be edited or deleted by the user, and everything is worked out again. The `money_in` that a buy added by itself is linked to it, and
+  is corrected or deleted with it. What would make a later event impossible is refused (`business/changes.py`).
 
 ## Alerts
 
@@ -102,4 +106,6 @@ exports.getValue = async function () {
 };
 ```
 
-The phone can't reach the Mac's address, so the script fails there and the value should arrive by sync. **Not tested.**
+An unknown price is an error (503), so Wealth Atlas keeps the value it has. The phone can't reach the Mac's address, so the script fails there. By its code
+(`AssetService.ts`, `ScriptExecutor.ts`, read on 29 December 2026) a failed script leaves the stored value alone and is not tried again for an hour, so the value
+should arrive by sync. **Not tested**, neither on the phone nor from the published site, where the browser may first ask for permission to reach this computer.

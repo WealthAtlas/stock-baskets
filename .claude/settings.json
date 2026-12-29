@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run python ops/check.py --hook",
+            "timeout": 600,
+            "statusMessage": "Checking what changed"
+          }
+        ]
+      }
+    ]
+  }
+}

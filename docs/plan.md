@@ -1,6 +1,6 @@
 # Plan
 
-**Status: approved by the user on 29 December 2026. No code exists yet: start at phase 1, task 1.** Read `product.md` and `architecture.md` first.
+**Status: approved by the user on 29 December 2026. Phase 1 is built except task 6: the app still has to be installed and tried with Wealth Atlas.** Read `product.md` and `architecture.md` first.
 
 Four phases, each useful by itself. Phase 1 is planned in full. Plan each later one when the one before it is in use, because using it will change what is wanted.
 
@@ -15,13 +15,13 @@ Four phases, each useful by itself. Phase 1 is planned in full. Plan each later 
 
 Build the tasks in order; 5 and 6 can swap.
 
-### [ ] 1. Project and checks
+### [x] 1. Project and checks
 
 `pyproject.toml` (package `baskets`, command `baskets`), `src/baskets/{business,advisor,technical}/`, `ops/check.py`, `.claude/settings.json`, `tests/test_architecture.py`.
 
 **Done when** `uv run python ops/check.py` passes, and an `import yfinance` put in `business/` for a try makes it fail.
 
-### [ ] 2. Growth: `src/baskets/business/growth.py`
+### [x] 2. Growth: `src/baskets/business/growth.py`
 
 ```python
 Kind = Literal["money_in", "money_out", "buy", "sell", "dividend", "split"]
@@ -59,7 +59,7 @@ def positions(events: Sequence[Event], closes: Closes, today: date) -> list[Posi
 | No close on a holiday | Last close used, `price_day` says which |
 | A held stock with no close at all | Value and unit price `None`, not 0 |
 
-### [ ] 3. Storage: `src/baskets/technical/store.py`
+### [x] 3. Storage: `src/baskets/technical/store.py`
 
 SQLite with tables `baskets` (name, country, goal), `events`, `stocks` (reason, sell condition, sell below, sell above, review date), `goals` (every past version), `closes`.
 
@@ -69,7 +69,7 @@ SQLite with tables `baskets` (name, country, goal), `events`, `stocks` (reason, 
 
 **Tests:** a buy of 500 with 200 cash adds `money_in` 300; a failure halfway saves neither; each refusal; deleting a buy whose shares were sold later is refused.
 
-### [ ] 4. Prices: `src/baskets/technical/yahoo.py`, `configs/countries/{in,us}.yaml`
+### [x] 4. Prices: `src/baskets/technical/yahoo.py`, `configs/countries/{in,us}.yaml`
 
 A country's file has its currency, timezone, Yahoo suffix and index (`.NS` and `^CRSLDX`; none and `^GSPC`).
 
@@ -83,7 +83,7 @@ A split is saved once per stock and date. If Yahoo fails, the saved closes stay 
 
 **Tests** use saved answers, never the network. **By hand:** check a stock with a known split, and that closes are not adjusted for dividends.
 
-### [ ] 5. Server and pages
+### [x] 5. Server and pages
 
 Routes in `technical/server.py`: list, create and edit baskets; add, edit and delete events; look up a stock; `unit-price`. Two pages:
 

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: ops/launchd/install.sh fills in __REPO__, __UV__, __HOME__ and __LOGS__. -->
+<!-- The pages and the background job on 127.0.0.1:8770. Starts at login, restarted if it exits. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.stock-baskets</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__UV__</string>
+    <string>run</string>
+    <string>baskets</string>
+    <string>serve</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+    <key>BASKETS_HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__LOGS__/baskets.log</string>
+  <key>StandardErrorPath</key>
+  <string>__LOGS__/baskets.log</string>
+</dict>
+</plist>

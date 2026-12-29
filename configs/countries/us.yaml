@@ -1,0 +1,5 @@
+label: US
+currency: USD
+timezone: America/New_York
+suffix: ""
+index: { symbol: ^GSPC, label: S&P 500 }

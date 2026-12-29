@@ -1,0 +1,5 @@
+label: India
+currency: INR
+timezone: Asia/Kolkata
+suffix: .NS
+index: { symbol: ^CRSLDX, label: Nifty 500 }

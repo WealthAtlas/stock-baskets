@@ -7,3 +7,4 @@ __pycache__/
 .check/
 node_modules/
 web/dist/
+web/*.tsbuildinfo
