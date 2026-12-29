@@ -28,6 +28,11 @@ Start `claude` in this folder with the app running, and allow the `baskets` MCP 
 - "I bought 40 RELIANCE at 1,221 today" (`basket-record`)
 - "What drove the growth, and should I sell anything?" (`basket-review`)
 
+## Buy in several markets
+
+Under "Edit", choose where a basket buys (London, US, Germany, India) and what it is compared with: an index, or any stock or fund. Prices are converted to the basket's
+currency. For a stock from another market, record the total that your broker shows. "Find stocks" searches only the home market of the currency for now.
+
 ## Find stocks for a basket
 
 Write a bio, then "Find stocks". Claude turns the bio and what you hold into filters, the app picks, and Claude checks each pick. It takes a few minutes.

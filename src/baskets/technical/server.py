@@ -18,9 +18,22 @@ from pydantic import BaseModel, ConfigDict, Field
 from baskets.business import overview, upload
 from baskets.business.changes import Refused, Short
 from baskets.technical import finder, logs, prices, scripts, settings, tools, yahoo
-from baskets.technical.config import REPO, Currency, currencies, templates
+from baskets.technical.config import (
+    REPO,
+    Currency,
+    currencies,
+    index_script,
+    index_symbol,
+    indexes,
+    markets,
+    own_symbol,
+    place,
+    stock_script,
+    templates,
+    yahoo_symbol,
+)
 from baskets.technical.stocks import Stocks
-from baskets.technical.store import Asset, Store
+from baskets.technical.store import Asset, Store, index_key
 
 log = logging.getLogger("baskets.server")
 REFRESH_S = 30 * 60
@@ -39,12 +52,16 @@ class NewBasket(Body):
     name: str
     currency: str
     bio: str = ""
+    markets: list[str] = []  # by their currency; none: those that the currency starts with
+    index: str = ""  # an index, or any stock or fund as a basket calls it; none: the currency's first
 
 
 class BasketEdit(Body):
     name: str
     bio: str
     note: str = ""
+    markets: list[str] = []  # none: they stay
+    index: str = ""  # none: it stays
 
 
 class AssetEdit(Body):
@@ -68,8 +85,11 @@ class Trade(Body):
     day: date
     symbol: str = Field(min_length=1, pattern=SYMBOL)  # a buy may be of a stock that is not in the basket yet
     quantity: float
-    price: float
+    price: float | None = None
     fees: float = Field(default=0, ge=0)
+    total: float | None = Field(
+        default=None, gt=0
+    )  # what was paid or received in all, instead of price and fees
     note: str = ""
     add_capital: bool = False  # also add what the buy lacks
 
@@ -121,9 +141,9 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
 
     def read_lists() -> None:
         """So that the first search doesn't wait."""
-        for code in {b["currency"] for b in store.baskets()}:
+        for code in {m for b in store.baskets() for m in b["markets"]}:
             try:
-                stocks.all(currencies()[code])
+                stocks.all(markets()[code])
             except Exception as e:
                 log.warning("no list of stocks in %s: %r", code, e)
 
@@ -194,17 +214,54 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         return b, currencies()[b["currency"]]
 
     def head(b: dict[str, Any], c: Currency) -> dict[str, Any]:
-        events, symbol = store.events(b["id"]), store.index(c.code)
-        index = store.prices(0).get(symbol, {})
+        events, index = store.events(b["id"]), index_prices(b)
         return {
             **b,
-            "index_label": c.indexes[symbol],
             **overview.summary(events, store.prices(b["id"]), index, c.today()),
         }
 
+    def index_prices(b: dict[str, Any]) -> dict[date, float]:
+        return store.prices(0).get(index_key(b["index_symbol"], b["currency"]), {})
+
+    def known_markets(codes: list[str]) -> list[str]:
+        if unknown := set(codes) - set(markets()):
+            raise Refused(f"No such market: {', '.join(sorted(unknown))}. There are: {', '.join(markets())}")
+        return [code for code in markets() if code in codes]
+
+    def index_of(c: Currency, typed: str) -> tuple[str, str] | None:
+        """Yahoo's symbol and a name. One that is not listed is tried first: without prices there is no comparison."""
+        if not typed.strip():
+            return None
+        symbol = index_symbol(c, typed)
+        if label := indexes().get(symbol):
+            return symbol, label
+        try:
+            script = index_script(symbol, c.code)
+            answer = scripts.run(script, c.today() - timedelta(days=10), c.today(), c.code)
+        except scripts.ScriptError as e:
+            raise Refused(f"Can't compare with {typed}: {e}") from None
+        return symbol, answer.name or symbol
+
+    @api.get("/api/markets")
+    def list_markets() -> list[dict[str, Any]]:
+        """Where a basket can buy, and the indexes offered first."""
+        return [
+            {
+                "code": m.code,
+                "market": m.market,
+                "indexes": [{"symbol": s, "name": label} for s, label in m.indexes.items()],
+            }
+            for m in markets().values()
+        ]
+
     @api.get("/api/currencies")
     def list_currencies() -> list[dict[str, Any]]:
-        return [{"code": c.code, "label": c.label, "market": c.market} for c in currencies().values()]
+        out = []
+        for c in currencies().values():
+            symbol, name = next(iter(c.indexes.items()))
+            first = {"symbol": symbol, "name": name}
+            out.append({"code": c.code, "label": c.label, "markets": c.start_with, "index": first})
+        return out
 
     @api.get("/api/templates")
     def list_templates(currency: str, symbol: str = "") -> list[dict[str, str]]:
@@ -214,7 +271,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         for name, text in templates().items():
             if name == "nse" and c.code != "INR":
                 continue
-            script = c.script(name, symbol) if symbol else text
+            script = stock_script(c, name, symbol) if symbol else text
             out.append({"name": name, "about": text.splitlines()[0].removeprefix("// "), "script": script})
         return sorted(out, key=lambda t: t["name"] != "yahoo")
 
@@ -228,7 +285,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         out = []
         for b in store.baskets():
             c = currencies()[b["currency"]]
-            index = store.prices(0).get(store.index(c.code), {})
+            index = index_prices(b)
             points = overview.chart(store.events(b["id"]), store.prices(b["id"]), index, c.today())
             out.append({**head(b, c), "chart": points})
         return out
@@ -236,13 +293,14 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     @api.post("/api/baskets")
     def create(x: NewBasket) -> dict[str, int]:
         c = currency_of(x.currency)
-        return {"id": store.create(x.name, c.code, x.bio, c.today())}
+        chosen, index = known_markets(x.markets), index_of(c, x.index)
+        return {"id": store.create(x.name, c.code, x.bio, c.today(), chosen, index)}
 
     @api.get("/api/baskets/{basket_id}")
     def show(basket_id: int) -> dict[str, Any]:
         b, c = find(basket_id)
         events, known, today = store.events(basket_id), store.assets(basket_id), c.today()
-        closes, index = store.prices(basket_id), store.prices(0).get(store.index(c.code), {})
+        closes, index = store.prices(basket_id), index_prices(b)
         rows, money = overview.assets(events, closes, today)
         did = {x["symbol"]: x for x in overview.contributions(events, closes, today)}
         units = overview.money_lines(events, closes, today)
@@ -268,7 +326,11 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         # the newest first; on one day, as recorded: the bio, then what the money was for
         log_rows.sort(key=lambda r: (r["day"], r["type"] == "event", r["id"]), reverse=True)
         fetches = store.fetches(basket_id)
-        index_fetch = store.fetches(0).get(store.index(c.code), {"at": None, "error": ""})
+        index_fetch = store.fetches(0).get(index_key(b["index_symbol"], c.code), {"at": None, "error": ""})
+
+        # markets close at different hours and holidays: only where all is of one market is a day behind already old
+        one_market = b["index_symbol"] in c.indexes and all(place(c, s)[0] is c for s in known)
+        oldest = max(index, default=date.min) if one_market else today - timedelta(days=5)
 
         def about(symbol: str) -> dict[str, Any]:
             """What is known of an asset beside its figures."""
@@ -277,8 +339,10 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             last = max(days, default=None)
             return {
                 **asdict(known[symbol]),
+                "currency": place(c, symbol)[0].code,
                 "price_day": last,
                 "price": days[last] if last else None,
+                "price_old": bool(last and last < oldest),
                 "prices_at": got["at"],
                 "prices_error": got["error"],
                 "prices_late": bool(known[symbol].script) and late(got["at"]),
@@ -307,8 +371,11 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
 
     @api.post("/api/baskets/{basket_id}")
     def change(basket_id: int, x: BasketEdit) -> dict[str, bool]:
-        _, c = find(basket_id)
-        store.change(basket_id, x.name, x.bio, x.note, c.today())
+        b, c = find(basket_id)
+        index = None if x.index == b["index_symbol"] else index_of(c, x.index)
+        store.change(basket_id, x.name, x.bio, x.note, c.today(), known_markets(x.markets), index)
+        if index:
+            fetch(basket_id, "")  # only the indexes
         return {"ok": True}
 
     @api.delete("/api/baskets/{basket_id}")
@@ -329,35 +396,40 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             raise HTTPException(400, str(e)) from None
         return asdict(answer)
 
-    def stock(c: Currency, symbol: str, name: str = "", script: str | None = None) -> Asset:
+    def stock(b: dict[str, Any], symbol: str, name: str = "", script: str | None = None) -> Asset:
         """A stock as the basket keeps it: TCS, also when TCS.NS was typed."""
-        own = symbol.strip().upper()
-        own = own.removesuffix(c.suffix) or own
-        return Asset(
-            own, name or stocks.name(c, own), script=c.script("yahoo", own) if script is None else script
-        )
+        c = currencies()[b["currency"]]
+        market, there = place(c, symbol)
+        own = own_symbol(c, market, there)
+        if script is None:
+            if market.code not in b["markets"]:
+                raise Refused(f"This basket doesn't buy in {market.market}. Add the market under Edit first")
+            script = stock_script(c, "yahoo", own)
+        return Asset(own, name or stocks.name(c, own), script=script)
 
     def in_basket(basket_id: int, c: Currency, symbol: str) -> str:
         """Under which symbol the basket has this stock already (TCS or TCS.NS), or ""."""
         known = list(store.assets(basket_id))
         if symbol in known:
             return symbol
-        return next((s for s in known if c.yahoo_symbol(s) == c.yahoo_symbol(symbol)), "")
+        return next((s for s in known if yahoo_symbol(c, s) == yahoo_symbol(c, symbol)), "")
 
     @api.get("/api/stocks")
-    def search_stocks(currency: str, q: str) -> list[dict[str, str]]:
-        """Stocks of the currency's market by symbol or name, for suggestions while typing."""
+    def search_stocks(currency: str, q: str, markets: str = "") -> list[dict[str, str]]:
+        """Stocks by symbol or name, for suggestions while typing: in these markets (GBP,USD), or else the currency's own."""
         c = currency_of(currency)
-        found: list[dict[str, str]] = ask_yahoo(lambda: stocks.search(c, q))
+        found: list[dict[str, str]] = ask_yahoo(
+            lambda: stocks.search(c, q, [x for x in markets.split(",") if x])
+        )
         return found
 
     @api.post("/api/baskets/{basket_id}/assets")
     def add_asset(basket_id: int, x: NewAsset) -> dict[str, Any]:
         """The asset is saved even when its script fails; the answer says so."""
-        _, c = find(basket_id)
+        b, c = find(basket_id)
         if there := in_basket(basket_id, c, x.symbol):
             raise Refused(f"{there} is already in this basket")
-        asset = stock(c, x.symbol, x.name, x.script)
+        asset = stock(b, x.symbol, x.name, x.script)
         store.add_asset(basket_id, asset, c.today())
         return {"symbol": asset.symbol, **fetch(basket_id, asset.symbol)}
 
@@ -416,17 +488,21 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
 
     @api.post("/api/baskets/{basket_id}/trades")
     def trade(basket_id: int, x: Trade) -> dict[str, int]:
-        _, c = find(basket_id)
-        today, gross = c.today(), x.quantity * x.price
-        if x.kind == "sell":
-            i = store.record(basket_id, "sell", x.day, gross - x.fees, today, x.symbol, x.quantity, x.note)
+        b, c = find(basket_id)
+        today, buy = c.today(), x.kind == "buy"
+        amount = x.total
+        if (amount is None) == (x.price is None) or (amount is not None and x.fees):
+            raise Refused("Give the price and the fees, or the total")
+        if x.price is not None:
+            amount = x.quantity * x.price + (x.fees if buy else -x.fees)
+        assert amount is not None
+        if not buy:
+            i = store.record(basket_id, "sell", x.day, amount, today, x.symbol, x.quantity, x.note)
             return {"id": i}
         there = in_basket(basket_id, c, x.symbol)
-        new = None if there else stock(c, x.symbol)
+        new = None if there else stock(b, x.symbol)
         symbol = new.symbol if new else there
-        i = store.record_buy(
-            basket_id, x.day, symbol, x.quantity, gross + x.fees, x.note, today, x.add_capital, new
-        )
+        i = store.record_buy(basket_id, x.day, symbol, x.quantity, amount, x.note, today, x.add_capital, new)
         fetch(basket_id, symbol)
         return {"id": i}
 
@@ -485,7 +561,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             "industries": sorted(x for some in yahoo.industries().values() for x in some),
             "job": find_stocks.jobs.get(basket_id, {"running": False, "step": "", "error": ""}),
             "scan": store.last_scan(basket_id),
-            "added": [c.yahoo_symbol(s) for s in store.assets(basket_id)],
+            "added": [yahoo_symbol(c, s) for s in store.assets(basket_id)],
         }
 
     @api.post("/api/baskets/{basket_id}/find/rules")
@@ -503,21 +579,21 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     @api.post("/api/baskets/{basket_id}/find/add/{symbol}")
     def add_found(basket_id: int, symbol: str) -> dict[str, Any]:
         """Puts a stock of the last scan into the basket, ready for a buy."""
-        _, c = find(basket_id)
+        b, c = find(basket_id)
         last = store.last_scan(basket_id) or {"stocks": []}
         x = next((x for x in last["stocks"] if x["symbol"] == symbol), None)
         if not x:
             raise HTTPException(404, f"{symbol} is not in the last scan")
         if there := in_basket(basket_id, c, symbol):
             raise Refused(f"{there} is already in this basket")
-        new = stock(c, symbol, x["name"])
+        new = stock(b, symbol, x["name"])
         store.add_asset(basket_id, new, c.today())
         return {"symbol": new.symbol, **fetch(basket_id, new.symbol)}
 
     @api.get("/api/figures")
     def figures(currency: str, symbol: str) -> dict[str, Any]:
         c = currency_of(currency)
-        found: dict[str, Any] = ask_yahoo(lambda: yahoo.figures(c.yahoo_symbol(symbol)))
+        found: dict[str, Any] = ask_yahoo(lambda: yahoo.figures(yahoo_symbol(c, symbol)))
         return found
 
     # --- logs
@@ -559,26 +635,15 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         return {
             "settings": now.model_dump(),
             "models": list(dict.fromkeys([*settings.MODELS, now.model])),
-            "currencies": [{"code": c.code, "indexes": c.indexes} for c in currencies().values()],
             "command": settings.claude_config()["command"],
             "home": str(store.home),
             "last_copy": copies[-1].stem.removeprefix("baskets-") if copies else None,
         }
 
     @api.post("/api/settings")
-    def save_settings(x: settings.Settings) -> dict[str, Any]:
-        """A new index gets its whole history at once. `index_error` says when it could not."""
-        before = settings.load(store).index
+    def save_settings(x: settings.Settings) -> dict[str, bool]:
         store.save_settings(x.model_dump())
-        if x.index == before:
-            return {"index_error": ""}
-        fetch(0, "")  # only the indexes
-        errors = store.fetches(0)
-        return {
-            "index_error": ". ".join(
-                errors[s]["error"] for s in x.index.values() if s in errors and errors[s]["error"]
-            )
-        }
+        return {"ok": True}
 
     @api.post("/api/settings/try-claude")
     def try_claude() -> dict[str, Any]:

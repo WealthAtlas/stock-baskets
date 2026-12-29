@@ -23,7 +23,7 @@ from baskets.business import overview
 from baskets.business.changes import Refused
 from baskets.business.ranking import Basket, Candidate, Limits, rank
 from baskets.technical import claude, settings, yahoo
-from baskets.technical.config import currencies
+from baskets.technical.config import currencies, yahoo_symbol
 from baskets.technical.store import Store
 
 log = logging.getLogger("baskets.finder")
@@ -78,6 +78,9 @@ def save_rules(store: Store, basket: dict[str, Any], x: Rules) -> None:
 
 
 def check(basket: dict[str, Any], r: Rules) -> None:
+    home = currencies()[basket["currency"]]
+    if home.code not in basket["markets"]:
+        raise Refused(f"Scans search only {home.market} for now, and this basket doesn't buy there")
     if r.from_bio:
         if not basket["bio"]:
             raise Refused("This basket has no bio. Write what it is after, or set the filters yourself")
@@ -275,7 +278,7 @@ class Finder:
         now = overview.summary(events, prices, {}, today)
         known = self.store.assets(basket["id"])
         rows, _ = overview.assets(events, prices, today)
-        held = {c.yahoo_symbol(x["symbol"]): x["symbol"] for x in rows}
+        held = {yahoo_symbol(c, x["symbol"]): x["symbol"] for x in rows}
 
         step(f"Screening {c.market}")
         total, symbols = yahoo.screen(c, *asked_of_yahoo(r))

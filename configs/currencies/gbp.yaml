@@ -2,7 +2,9 @@ label: Pound sterling
 market: UK, London
 timezone: Europe/London
 suffix: .L
-indexes:  # to choose from on the Settings page; the first is used until then
+start_with: [GBP, USD, EUR]  # the markets that a new basket buys in, until the user chooses
+indexes:  # offered first when choosing one; a new basket starts with the first
+  VWRP.L: FTSE All-World (VWRP)
   "^FTAS": FTSE All-Share
   "^FTSE": FTSE 100
   "^FTMC": FTSE 250

@@ -6,7 +6,7 @@ kept with the prices and put among a basket's events when these are read; one th
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -15,15 +15,18 @@ from typing import Any
 
 from baskets.business.changes import CENT, Refused, Short, check, missing_cash
 from baskets.business.growth import Event, Kind
-from baskets.technical.config import currencies
+from baskets.technical.config import currencies, index_script
 
 BACKUPS = 14
 MARGIN = timedelta(days=10)  # prices from this long before the first event: that day may be a holiday
 SAME_SPLIT = timedelta(days=7)  # a script's split this close to one recorded by hand is the same one
-VERSION = 4  # of the tables: raise it with every change to them, see _migrate
+VERSION = 5  # of the tables: raise it with every change to them, see _migrate
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS baskets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, currency TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS baskets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, currency TEXT NOT NULL,
+  markets TEXT NOT NULL, -- where it buys: the currencies of the markets, with commas
+  index_symbol TEXT NOT NULL, -- what it is compared with, as Yahoo calls it
+  index_label TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS bios (
   id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, bio TEXT NOT NULL, note TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
@@ -35,7 +38,7 @@ CREATE TABLE IF NOT EXISTS assets (
   basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, script TEXT NOT NULL,
   added TEXT NOT NULL,
   PRIMARY KEY (basket_id, symbol));
--- basket 0 holds the indexes, each under its own symbol
+-- basket 0 holds the indexes, each under its symbol and the currency its prices are converted to: see index_key
 CREATE TABLE IF NOT EXISTS prices (
   basket_id INTEGER, symbol TEXT, day TEXT, price REAL NOT NULL, final INTEGER NOT NULL, by_hand INTEGER NOT NULL,
   PRIMARY KEY (basket_id, symbol, day)) WITHOUT ROWID;
@@ -62,7 +65,7 @@ class Asset:
 
 @dataclass(frozen=True)
 class Source:
-    """Prices to keep up to date: an asset's, or an index's (basket 0, no script)."""
+    """Prices to keep up to date: an asset's, or an index's (basket 0)."""
 
     basket_id: int
     symbol: str
@@ -114,6 +117,7 @@ class Store:
                         _to_version_1(c)
                     _to_version_2(c)
                     _to_version_4(c)
+                    _to_version_5(c)
                     c.execute(f"PRAGMA user_version = {VERSION}")
                 except BaseException:
                     c.execute("ROLLBACK")
@@ -140,26 +144,57 @@ class Store:
 
     def baskets(self) -> list[dict[str, Any]]:
         with self._open() as c:
-            return [dict(r) for r in c.execute(f"{_BASKET} ORDER BY b.id")]
+            return [_basket(r) for r in c.execute(f"{_BASKET} ORDER BY b.id")]
 
     def basket(self, basket_id: int) -> dict[str, Any] | None:
         with self._open() as c:
             r = c.execute(f"{_BASKET} WHERE b.id = ?", (basket_id,)).fetchone()
-            return dict(r) if r else None
+            return _basket(r) if r else None
 
-    def create(self, name: str, currency: str, bio: str, today: date) -> int:
+    def create(
+        self,
+        name: str,
+        currency: str,
+        bio: str,
+        today: date,
+        markets: Sequence[str] = (),
+        index: tuple[str, str] | None = None,
+    ) -> int:
+        """`index` is Yahoo's symbol and a name. Without markets or index: those that the currency starts with."""
+        home = currencies()[currency]
         with self._open(write=True) as c:
             i = c.execute(
-                "INSERT INTO baskets (name, currency) VALUES (?, ?)", (_named(name), currency)
+                "INSERT INTO baskets (name, currency, markets, index_symbol, index_label) VALUES (?, ?, ?, ?, ?)",
+                (
+                    _named(name),
+                    currency,
+                    ",".join(markets or home.start_with),
+                    *(index or next(iter(home.indexes.items()))),
+                ),
             ).lastrowid
             assert i
             c.execute(_BIO, (i, str(today), bio.strip(), ""))
             return i
 
-    def change(self, basket_id: int, name: str, bio: str, note: str, today: date) -> None:
-        """A new bio is added to the earlier ones, with why it changed."""
+    def change(
+        self,
+        basket_id: int,
+        name: str,
+        bio: str,
+        note: str,
+        today: date,
+        markets: Sequence[str] = (),
+        index: tuple[str, str] | None = None,
+    ) -> None:
+        """A new bio is added to the earlier ones, with why it changed. Markets and index stay when they are not given."""
         with self._open(write=True) as c:
             c.execute("UPDATE baskets SET name = ? WHERE id = ?", (_named(name), basket_id))
+            if markets:
+                c.execute("UPDATE baskets SET markets = ? WHERE id = ?", (",".join(markets), basket_id))
+            if index:
+                c.execute(
+                    "UPDATE baskets SET index_symbol = ?, index_label = ? WHERE id = ?", (*index, basket_id)
+                )
             now = c.execute(f"{_BASKET} WHERE b.id = ?", (basket_id,)).fetchone()
             if now["bio"] != bio.strip():
                 c.execute(_BIO, (basket_id, str(today), bio.strip(), note.strip()))
@@ -309,18 +344,22 @@ class Store:
     # --- prices
 
     def sources(self) -> list[Source]:
-        """Every asset with a script, and the index of every currency in use."""
+        """Every asset with a script, and the index of every basket in use."""
         with self._open() as c:
             rows = c.execute(
                 """SELECT a.basket_id, a.symbol, a.script, b.currency,
                      min(a.added, coalesce((SELECT min(day) FROM events e WHERE e.basket_id = a.basket_id AND e.symbol = a.symbol), a.added)) AS day
                    FROM assets a JOIN baskets b ON b.id = a.basket_id WHERE a.script != ''
                    UNION ALL
-                   SELECT 0, b.currency, '', b.currency, min(e.day) FROM events e JOIN baskets b ON b.id = e.basket_id GROUP BY b.currency"""
+                   SELECT 0, b.index_symbol, '', b.currency, min(e.day) FROM events e JOIN baskets b ON b.id = e.basket_id
+                     GROUP BY b.index_symbol, b.currency"""
             ).fetchall()
             out = []
             for r in rows:
-                key = (r["basket_id"], r["symbol"] if r["basket_id"] else _index(c, r["currency"]))
+                key, script = (r["basket_id"], r["symbol"]), r["script"]
+                if not r["basket_id"]:
+                    key = (0, index_key(r["symbol"], r["currency"]))
+                    script = index_script(r["symbol"], r["currency"])
                 asked = c.execute(
                     "SELECT asked_from FROM fetches WHERE basket_id = ? AND symbol = ?", key
                 ).fetchone()
@@ -331,7 +370,7 @@ class Store:
                 out.append(
                     Source(
                         *key,
-                        r["script"],
+                        script,
                         r["currency"],
                         date.fromisoformat(r["day"]) - MARGIN,
                         _day(asked["asked_from"]) if asked else None,
@@ -410,7 +449,7 @@ class Store:
                 )
 
     def prices(self, basket_id: int) -> dict[str, dict[date, float]]:
-        """All saved prices of a basket's assets; of the indexes, by symbol, for basket 0."""
+        """All saved prices of a basket's assets; of the indexes, by `index_key`, for basket 0."""
         out: dict[str, dict[date, float]] = {}
         with self._open() as c:
             for r in c.execute("SELECT symbol, day, price FROM prices WHERE basket_id = ?", (basket_id,)):
@@ -436,11 +475,6 @@ class Store:
                 "INSERT OR REPLACE INTO settings VALUES (?, ?)",
                 [(name, json.dumps(x)) for name, x in values.items()],
             )
-
-    def index(self, code: str) -> str:
-        """The symbol of the index that baskets in this currency are compared with."""
-        with self._open() as c:
-            return _index(c, code)
 
     # --- finding stocks
 
@@ -471,9 +505,20 @@ class Store:
             return i
 
 
-_BASKET = """SELECT b.id, b.name, b.currency, g.bio FROM baskets b
+_BASKET = """SELECT b.id, b.name, b.currency, b.markets, b.index_symbol, b.index_label, g.bio FROM baskets b
   JOIN bios g ON g.id = (SELECT max(id) FROM bios WHERE basket_id = b.id)"""
+# what each currency was compared with before it could be chosen
+_FIRST_INDEX = {"GBP": "^FTAS", "INR": "^CRSLDX", "USD": "^GSPC"}
 _BIO = "INSERT INTO bios (basket_id, day, bio, note) VALUES (?, ?, ?, ?)"
+
+
+def index_key(symbol: str, currency: str) -> str:
+    """Under what the prices of an index are kept. Two baskets can have the same one in different currencies."""
+    return f"{symbol} {currency}"
+
+
+def _basket(r: sqlite3.Row) -> dict[str, Any]:
+    return {**dict(r), "markets": r["markets"].split(",")}
 
 
 def _to_version_1(c: sqlite3.Connection) -> None:
@@ -516,12 +561,34 @@ def _to_version_2(c: sqlite3.Connection) -> None:
 
 def _to_version_4(c: sqlite3.Connection) -> None:
     """The prices of an index were under its currency; now that it can be changed they are under its own symbol."""
-    for code, x in currencies().items():
+    for code, symbol in _FIRST_INDEX.items():
         for table in ("prices", "splits", "fetches"):
-            c.execute(
+            c.execute(f"UPDATE {table} SET symbol = ? WHERE basket_id = 0 AND symbol = ?", (symbol, code))
+
+
+def _to_version_5(c: sqlite3.Connection) -> None:
+    """The markets and the index became a choice of each basket. Those that are there keep what they had."""
+    r = c.execute("SELECT name FROM sqlite_master WHERE name = 'settings'").fetchone()
+    r = r and c.execute("SELECT value FROM settings WHERE name = 'index'").fetchone()
+    chosen: dict[str, str] = json.loads(r["value"]) if r else {}
+    there = {x["name"] for x in c.execute("PRAGMA table_info(baskets)")}
+    for column in {"markets", "index_symbol", "index_label"} - there:
+        c.execute(f"ALTER TABLE baskets ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    for code, first in _FIRST_INDEX.items():
+        known = currencies()[code].indexes
+        symbol = chosen.get(code, first)
+        symbol = symbol if symbol in known else first
+        c.execute(
+            "UPDATE baskets SET markets = ?, index_symbol = ?, index_label = ? WHERE currency = ?",
+            (code, symbol, known[symbol], code),
+        )
+        for table in ("prices", "splits", "fetches"):
+            c.executemany(
                 f"UPDATE {table} SET symbol = ? WHERE basket_id = 0 AND symbol = ?",
-                (next(iter(x.indexes)), code),
+                [(index_key(x, code), x) for x in known],
             )
+    if r:
+        c.execute("DELETE FROM settings WHERE name = 'index'")
 
 
 def _keep_plan(c: sqlite3.Connection, asset: sqlite3.Row) -> None:
@@ -544,12 +611,6 @@ def _with_plan(note: str, stock: sqlite3.Row) -> str:
     ]
     parts = [f"{label}{x:g}" if isinstance(x, float) else f"{label}{x}" for label, x in said if x]
     return ". ".join(x for x in (note, *parts) if x)
-
-
-def _index(c: sqlite3.Connection, code: str) -> str:
-    r = c.execute("SELECT value FROM settings WHERE name = 'index'").fetchone()
-    chosen, known = (json.loads(r["value"]) if r else {}).get(code), currencies()[code].indexes
-    return chosen if chosen in known else next(iter(known))
 
 
 def _now() -> str:

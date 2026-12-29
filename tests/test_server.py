@@ -168,7 +168,9 @@ def test_a_buy_adds_its_stock_only_when_it_is_saved(web: TestClient, monkeypatch
     listed = [{"symbol": "TCS.NS", "name": "Tata Consultancy Services Limited"}]
     monkeypatch.setattr(yahoo, "everything", lambda _: listed)
     tcs = {"symbol": "TCS", "name": "Tata Consultancy Services Limited"}
-    assert web.get("/api/stocks", params={"currency": "INR", "q": "consul"}).json() == [tcs]
+    assert web.get("/api/stocks", params={"currency": "INR", "q": "consul"}).json() == [
+        {**tcs, "currency": "INR", "market": "India, NSE"}
+    ]
     assert trade(web, symbol="TCS").status_code == 409
     assert web.get("/api/baskets/1").json()["others"] == []
     assert trade(web, symbol="TCS", add_capital=True).status_code == 200
@@ -180,7 +182,7 @@ def test_a_buy_adds_its_stock_only_when_it_is_saved(web: TestClient, monkeypatch
 
 def test_settings_are_kept_and_used(web: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     now = web.get("/api/settings").json()["settings"]
-    assert set(now) == {"model", "effort", "index"}
+    assert set(now) == {"model", "effort"}
     new = {**now, "model": "claude-sonnet-5-6", "effort": "low"}
     assert web.post("/api/settings", json=new).status_code == 200
     assert web.get("/api/settings").json()["settings"] == new
@@ -197,7 +199,6 @@ def test_settings_are_kept_and_used(web: TestClient, monkeypatch: pytest.MonkeyP
         {"model": "--dangerous"},
         {"effort": "huge"},
         {"command": "rm"},
-        {"index": {"INR": "^NSEI"}},
     ):
         assert web.post("/api/settings", json={**new, **wrong}).status_code == 422
 
@@ -209,11 +210,10 @@ def test_another_index_brings_its_own_history(web: TestClient, monkeypatch: pyte
         return Answer({YESTERDAY: 100, TODAY: 150 if "^CNXAUTO" in script else 110}, {}, "", currency)
 
     monkeypatch.setattr(scripts, "run", run)
-    now = web.get("/api/settings").json()["settings"]
 
     def choose(symbol: str) -> tuple[str, float]:
-        r = web.post("/api/settings", json={**now, "index": {**now["index"], "INR": symbol}})
-        assert r.json() == {"index_error": ""}
+        r = web.post("/api/baskets/1", json={"name": "Exporters", "bio": "Exports", "index": symbol})
+        assert r.status_code == 200
         b = web.get("/api/baskets/1").json()
         assert b["chart"][-1]["index"] == pytest.approx(100 + b["index_growth"])
         return b["index_label"], round(b["index_growth"], 6)
@@ -240,3 +240,47 @@ def test_a_stock_and_its_basket_over_time(web: TestClient) -> None:
     assert (b["value"], b["gain"], b["chart"][-1]["basket"]) == (1100, 100, pytest.approx(b["unit_price"]))
     last = web.get("/api/baskets/1/assets/ABC/chart").json()[-1]
     assert (last["price"], last["cost"], last["value"]) == (110, 1000, 1100)
+
+
+def test_a_basket_in_pounds_buys_in_the_markets_it_chose(web: TestClient) -> None:
+    i = web.post("/api/baskets", json={"name": "ISA", "currency": "GBP", "bio": "x"}).json()["id"]
+    b = web.get(f"/api/baskets/{i}").json()
+    assert (b["markets"], b["index_symbol"]) == (["GBP", "USD", "EUR"], "VWRP.L")
+    buy = {"kind": "buy", "day": str(YESTERDAY), "symbol": "asme.de", "quantity": 2, "add_capital": True}
+    path = f"/api/baskets/{i}/trades"
+    assert web.post(path, json=buy).status_code == 400  # neither a price nor a total
+    assert web.post(path, json={**buy, "total": 150, "price": 75}).status_code == 400
+    assert web.post(path, json={**buy, "total": 150}).status_code == 200
+    (a,) = web.get(f"/api/baskets/{i}").json()["assets"]
+    assert (a["symbol"], a["currency"], a["cost"]) == ("ASME.DE", "EUR", 150)
+    assert "'ASME.DE'" in a["script"] and "const TO = 'GBP'" in a["script"]
+    sale = {"kind": "sell", "day": str(TODAY), "symbol": "ASME.DE", "quantity": 1, "total": 80}
+    assert web.post(path, json=sale).status_code == 200
+    assert web.get(f"/api/baskets/{i}").json()["cash"] == 80
+
+    edit = {"name": "ISA", "bio": "x"}
+    assert web.post(f"/api/baskets/{i}", json={**edit, "markets": ["USD"]}).status_code == 200
+    r = web.post(path, json={**buy, "symbol": "VOD", "total": 150})
+    assert r.status_code == 400 and "UK, London" in r.json()["detail"]
+    assert web.post(path, json={**buy, "total": 150}).status_code == 200  # it is in the basket already
+    assert web.post(f"/api/baskets/{i}/find/scan").status_code == 400  # scans know only London
+    assert web.post(f"/api/baskets/{i}", json={**edit, "markets": ["JPY"]}).status_code == 400
+    assert web.get(f"/api/baskets/{i}").json()["markets"] == ["USD"]
+
+
+def test_any_stock_can_be_the_index_when_it_has_prices(
+    web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trade(web, add_capital=True)
+    edit = {"name": "Exporters", "bio": "Exports"}
+    assert web.post("/api/baskets/1", json={**edit, "index": "aapl.us"}).status_code == 200
+    b = web.get("/api/baskets/1").json()
+    assert (b["index_symbol"], b["index_label"], b["index_growth"]) == ("AAPL", "A Ltd", pytest.approx(10))
+
+    def down(*_: object) -> Answer:
+        raise ScriptError("Yahoo doesn't know it")
+
+    monkeypatch.setattr(scripts, "run", down)
+    assert web.post("/api/baskets/1", json={**edit, "index": "nonsense"}).status_code == 400
+    assert web.post("/api/baskets/1", json={**edit, "index": "AAPL"}).status_code == 200  # it stays
+    assert web.get("/api/baskets/1").json()["index_symbol"] == "AAPL"

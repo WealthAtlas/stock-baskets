@@ -23,10 +23,12 @@ is almost always on, but can be offline for 20-30 minutes.
 | Part | What it is |
 |---|---|
 | Name | "Export manufacturers" |
-| Currency | INR, USD or GBP. It also sets the market to search and the index to compare with, so there is no country |
+| Currency | INR, USD or GBP: the money that is invested |
+| Markets | Where it buys: any of London, the US, Germany and India, whatever its currency. Prices are converted. The user's ISA is at Revolut, in GBP, which buys ASML in Germany (`ASME`, seen in their app on 29 December 2026) |
+| Index | What it is compared with, chosen for each basket: a listed index, or any stock or fund, converted to the basket's currency |
 | Bio | Plain words: what it is after, how long to hold, what to avoid. This replaces a fixed "theme" |
 | Capital | Money the user adds and takes out. Buys are paid from it; sales and dividends go back to it, to invest again or take out |
-| Stocks | Chosen by name from the market's list. Quantity, cost, value, growth, share of the basket |
+| Stocks | Chosen by name from the lists of its markets. Quantity, cost, value, growth, share of the basket |
 | Growth | Of the basket, next to its index over the same time; of each asset; and how much each asset, sold ones too, contributed to it |
 | Changelog | Every buy, sell, change of bio, and why |
 

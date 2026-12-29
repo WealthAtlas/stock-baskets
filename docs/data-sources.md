@@ -11,6 +11,8 @@ All free, no key. Checked from this Mac on 29 December 2026 by calling them. Onl
 | P/E, price to book, debt to equity, return on equity, growth, sector | `yfinance`, `Ticker.info` | The same 40 stocks, 4 at a time, 8 seconds, no refusals. Price 39, P/E 37, debt to equity 36, return on equity 38, profit growth 38, sales growth 39 |
 | Accounts | `yfinance` | RELIANCE, TATAELXSI, AAPL: 4-5 years yearly, 5-6 quarters |
 | Results dates | `yfinance`, `Ticker.calendar` | Same three stocks. Marked as estimates |
+| Exchange rates | Yahoo `GBPUSD=X`, `GBPEUR=X`, `GBPINR=X`, from the same address as prices | Daily. No rate on 25 December |
+| Germany (Xetra) | Yahoo `.DE`, screener region `de`, exchange `GER` | 2,377 stocks, US and UK companies among them. ASML is `ASME.DE`, LVMH `MOH.DE` |
 | Index | Yahoo `^CRSLDX` (Nifty 500), `^GSPC` (S&P 500), `^FTAS` (FTSE All-Share) | All answer |
 | List of Indian stocks | NSE `https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv` | Name, industry, symbol |
 | All Indian prices of one day | NSE `https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_DDMMYYYY.csv` | 24 Dec 2026 and 24 Dec 2020 |

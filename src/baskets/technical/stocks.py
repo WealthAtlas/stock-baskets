@@ -5,11 +5,13 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Sequence
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
 from baskets.technical import logs, yahoo
-from baskets.technical.config import Currency
+from baskets.technical.config import Currency, markets, own_symbol, place
 
 log = logging.getLogger("baskets.stocks")
 WEEK_S = 7 * 86400
@@ -60,13 +62,42 @@ class Stocks:
             self._lists[c.code] = (now, rows)
             return rows
 
-    def search(self, c: Currency, typed: str, most: int = 12) -> list[dict[str, str]]:
-        return match(self.all(c), typed.strip().upper().removesuffix(c.suffix), most)
+    def search(
+        self, home: Currency, typed: str, codes: Sequence[str] = (), most: int = 12
+    ) -> list[dict[str, str]]:
+        """In the markets with these codes, or else the home one, under the symbols of a basket in `home`."""
+        said, bare = place(home, typed)
+        places = [m for code, m in markets().items() if code in (codes or [home.code])]
+        if said is not home:  # ASME.DE names its market
+            places = [m for m in places if m is said]
+        lists, failed = [], None
+        for m in sorted(places, key=lambda m: m is not home):
+            try:
+                rows = self.all(m)
+            except Exception as e:  # the other markets can still be searched
+                log.warning("no list of stocks in %s: %r", m.code, e)
+                failed = e
+            else:
+                lists.append([{**x, "in": m.code} for x in rows])
+        if failed and not lists:
+            raise failed
+        # in turn from each market: every list has its largest company first
+        mixed = [x for some in zip_longest(*lists) for x in some if x]
+        return [
+            {
+                "symbol": own_symbol(home, m := markets()[x["in"]], x["symbol"]),
+                "name": x["name"],
+                "currency": m.code,
+                "market": m.market,
+            }
+            for x in match(mixed, bare, most)
+        ]
 
-    def name(self, c: Currency, symbol: str) -> str:
+    def name(self, home: Currency, symbol: str) -> str:
         """Of a stock whose list is there already, or ""."""
-        _, rows = self._lists.get(c.code, (0.0, []))
-        return next((x["name"] for x in rows if x["symbol"] == symbol), "")
+        m, there = place(home, symbol)
+        _, rows = self._lists.get(m.code, (0.0, []))
+        return next((x["name"] for x in rows if x["symbol"] == there), "")
 
 
 def match(rows: list[dict[str, str]], typed: str, most: int) -> list[dict[str, Any]]:

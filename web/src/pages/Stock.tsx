@@ -144,7 +144,11 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
         onSaved={props.onSaved}
       />
       {(open === 'buy' || open === 'sell') && (
-        <TradeDialog {...props} kind={open} start={{ stock: { symbol, name: a.name } }} />
+        <TradeDialog
+          {...props}
+          kind={open}
+          start={{ stock: { symbol, name: a.name, currency: a.currency } }}
+        />
       )}
       {open === 'edit' && <StockDialog {...props} asset={a} />}
       {open === 'prices' && <PricesDialog {...props} asset={a} />}

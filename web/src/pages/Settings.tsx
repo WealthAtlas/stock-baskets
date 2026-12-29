@@ -9,7 +9,6 @@ function Form({ p }: { p: SettingsPage }) {
   const [x, setX] = useState(p.settings);
   /** what the last button did */
   const [done, setDone] = useState('');
-  const [indexError, setIndexError] = useState('');
   const save = usePost();
   const attempt = usePost();
   const field = (k: 'model' | 'effort') => ({
@@ -20,9 +19,8 @@ function Form({ p }: { p: SettingsPage }) {
     },
   });
   const send = async () => {
-    const r = await save.post<{ index_error: string }>('/settings', x);
+    const r = await save.post('/settings', x);
     setDone(r ? 'Saved.' : '');
-    setIndexError(r?.index_error ?? '');
     return Boolean(r);
   };
   const tryClaude = async () => {
@@ -39,45 +37,6 @@ function Form({ p }: { p: SettingsPage }) {
       }}
     >
       <Stack spacing={3}>
-        <Card sx={{ p: 2 }}>
-          <Stack spacing={2} sx={{ maxWidth: 720 }}>
-            <div>
-              <Typography component="h2" variant="subtitle1">
-                Index to compare with
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                For every basket in the currency, from its first day on.
-              </Typography>
-            </div>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              {p.currencies.map(c => (
-                <Field
-                  key={c.code}
-                  select
-                  label={c.code}
-                  slotProps={SELECT}
-                  value={x.index[c.code]}
-                  onChange={e => {
-                    setDone('');
-                    setX({ ...x, index: { ...x.index, [c.code]: e.target.value } });
-                  }}
-                >
-                  {Object.entries(c.indexes).map(([symbol, label]) => (
-                    <option key={symbol} value={symbol}>
-                      {label}
-                    </option>
-                  ))}
-                </Field>
-              ))}
-            </Stack>
-            {indexError && (
-              <Alert severity="warning">
-                Saved, but the index has no prices yet: {indexError}. It is asked for again every
-                half hour.
-              </Alert>
-            )}
-          </Stack>
-        </Card>
         <Card sx={{ p: 2 }}>
           <Stack spacing={2} sx={{ maxWidth: 720 }}>
             <div>

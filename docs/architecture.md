@@ -126,13 +126,19 @@ exports.getPrices = async (from, to) => ({
 ```
 
 - `exports.getValue = async () => 1234.5`, as in Wealth Atlas, works too, but gives only today's price.
-- A stock gets the Yahoo template when it is added. The templates are in `configs/scripts/`: Yahoo (all three markets), NSE's daily files, and an empty `getValue`. The indexes use the Yahoo one.
+- A stock gets the Yahoo template when it is added. The templates are in `configs/scripts/`: Yahoo (all markets), NSE's daily files, and an empty `getValue`. The indexes use the Yahoo one.
+- **A stock of another market is converted in its script:** `configs/convert.js` is added to the Yahoo template. Each day has its own rate, a day without one the rate before it, and
+  without a rate in 7 days there is no price. Only the converted price is saved, so growth has the currency's part in it and the app can't show that apart.
+- **Its symbol ends with the market** (`ASME.DE`, `VOD.US`); one of the home market of the currency has no ending. `config.place` reads it. A market is known by its currency, one each.
+- A day's price is final when the day is over in the stock's own market.
 - **A price of a past day is final** and never changes. Today's is replaced until the day is over at the exchange. An uploaded price wins over the script's.
 - **Only what is missing is asked for:** all days the first time, then from 7 days before the last one, to catch prices and splits published late.
 - A script that was wrong: correct it, then "Fetch all again" replaces everything it gave, and keeps uploaded prices.
 - **A script that divides old prices by later splits, as Yahoo does, must multiply them back.** The template does.
 
 ## Finding stocks
+
+A scan searches only the home market of the basket's currency, for now (`plan.md`).
 
 The "Find stocks" tab of a basket, one button. `technical/finder.py` runs a scan in the background, `business/ranking.py` decides.
 
@@ -163,8 +169,9 @@ flowchart LR
 
 ## Settings and the list of stocks
 
-- `technical/settings.py`: the index of each currency, and Claude's model and effort. Saved in the database; the defaults and the indexes to choose from are in `configs/`.
-  The prices of an index are kept under its own symbol, so another one brings its own history and the two never mix. The command that runs Claude is only in `configs/claude.yaml`, so that no web request can change what is run.
+- **Markets and index belong to the basket.** What a new one starts with, and the indexes offered first, are in `configs/currencies/`. Any other symbol is tried before it is saved.
+  The prices of an index are kept under its symbol and the basket's currency, so another one brings its own history and the two never mix.
+- `technical/settings.py`: Claude's model and effort. Saved in the database; the defaults are in `configs/`. The command that runs Claude is only in `configs/claude.yaml`, so that no web request can change what is run.
 - `technical/stocks.py`: every stock of a market with its name, for suggestions while typing. Read from Yahoo's screener (5 to 10 seconds) once a week, kept in `stocks/` beside the database.
 - **The pages are about stocks only.** A stock is chosen from that list and gets the Yahoo script by itself. Another script can be set under "Edit" on the stock's page. A buy of a stock that is
   not in the basket adds it in the same save.

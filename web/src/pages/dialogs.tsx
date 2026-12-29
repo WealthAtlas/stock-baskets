@@ -24,6 +24,7 @@ import {
   type BasketEvent,
   type Found,
 } from '../api';
+import { MarketsAndIndex } from '../MarketsAndIndex';
 import { StockPicker } from '../StockPicker';
 import { Field, FormDialog, NUMBER, SELECT } from '../ui';
 
@@ -88,7 +89,10 @@ export function TradeDialog({
     quantity: start?.quantity ?? '',
     price: start?.price ?? '',
     fees: '',
+    total: '',
   });
+  /** the broker charges it in the basket's currency, at its own rate */
+  const foreign = Boolean(stock?.currency && stock.currency !== b.currency);
   const [note, setNote] = useState(start?.note ?? '');
   const [add, setAdd] = useState(false);
   const field = (k: keyof typeof x) => ({
@@ -97,13 +101,12 @@ export function TradeDialog({
   });
   const save = async () => {
     const saved = await post(`/baskets/${b.id}/trades`, {
-      ...x,
+      day: x.day,
       symbol: stock?.symbol ?? '',
       kind,
       note,
       quantity: num(x.quantity),
-      price: num(x.price),
-      fees: num(x.fees) ?? 0,
+      ...(foreign ? { total: num(x.total) } : { price: num(x.price), fees: num(x.fees) ?? 0 }),
       add_capital: buy && add,
     });
     if (saved) onSaved();
@@ -122,6 +125,7 @@ export function TradeDialog({
         {buy ? (
           <StockPicker
             currency={b.currency}
+            markets={b.markets}
             value={stock}
             onChange={setStock}
             known={all(b)}
@@ -148,13 +152,25 @@ export function TradeDialog({
       </Stack>
       <Stack direction="row" spacing={2}>
         <Field label="Quantity" required slotProps={NUMBER} {...field('quantity')} />
-        <Field
-          label={`Price each (${b.currency})`}
-          required
-          slotProps={NUMBER}
-          {...field('price')}
-        />
-        <Field label={`Fees (${b.currency})`} slotProps={NUMBER} {...field('fees')} />
+        {foreign ? (
+          <Field
+            label={`Total ${buy ? 'paid' : 'received'} (${b.currency})`}
+            required
+            slotProps={NUMBER}
+            helperText="What the broker shows, with fees and currency exchange"
+            {...field('total')}
+          />
+        ) : (
+          <>
+            <Field
+              label={`Price each (${b.currency})`}
+              required
+              slotProps={NUMBER}
+              {...field('price')}
+            />
+            <Field label={`Fees (${b.currency})`} slotProps={NUMBER} {...field('fees')} />
+          </>
+        )}
       </Stack>
       <Field
         label="Why"
@@ -331,18 +347,20 @@ export function EventDialog({
   );
 }
 
-/** Name and bio; or deletes the whole basket. */
+/** Name, bio, markets and index; or deletes the whole basket. */
 export function BioDialog({ basket: b, onSaved, onClose }: Props) {
   const nav = useNavigate();
   const [sure, setSure] = useState(false);
   const { busy, err, post } = usePost();
   const [x, setX] = useState({ name: b.name, bio: b.bio, note: '' });
+  const [markets, setMarkets] = useState(b.markets);
+  const [index, setIndex] = useState<Found | null>({ symbol: b.index_symbol, name: b.index_label });
   const field = (k: keyof typeof x) => ({
     value: x[k],
     onChange: (e: Change) => setX({ ...x, [k]: e.target.value }),
   });
   const save = async () => {
-    if (await post(`/baskets/${b.id}`, x)) onSaved();
+    if (await post(`/baskets/${b.id}`, { ...x, markets, index: index?.symbol ?? '' })) onSaved();
   };
   const remove = async () => {
     if (!sure) return setSure(true);
@@ -371,6 +389,13 @@ export function BioDialog({ basket: b, onSaved, onClose }: Props) {
       <Field label="Name" required {...field('name')} />
       <Field label="Bio" multiline minRows={3} {...field('bio')} />
       {x.bio.trim() !== b.bio && <Field label="Why the bio changed" multiline {...field('note')} />}
+      <MarketsAndIndex
+        currency={b.currency}
+        markets={markets}
+        onMarkets={setMarkets}
+        index={index}
+        onIndex={setIndex}
+      />
     </FormDialog>
   );
 }
@@ -385,7 +410,8 @@ export function AddDialog({ basket: b, onSaved, onClose }: Props) {
   const { busy, err, post } = usePost();
   const [stock, setStock] = useState<Found | null>(null);
   const save = async () => {
-    if (await post(`/baskets/${b.id}/assets`, stock ?? {})) onSaved();
+    if (await post(`/baskets/${b.id}/assets`, { symbol: stock?.symbol, name: stock?.name }))
+      onSaved();
   };
   return (
     <FormDialog
@@ -399,7 +425,13 @@ export function AddDialog({ basket: b, onSaved, onClose }: Props) {
       <Typography variant="body2">
         To follow its price before you buy. Record a buy adds its stock by itself.
       </Typography>
-      <StockPicker currency={b.currency} value={stock} onChange={setStock} autoFocus />
+      <StockPicker
+        currency={b.currency}
+        markets={b.markets}
+        value={stock}
+        onChange={setStock}
+        autoFocus
+      />
     </FormDialog>
   );
 }

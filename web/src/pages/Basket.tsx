@@ -25,7 +25,7 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
     },
   };
   const unpriced = b.assets.filter(a => a.value == null).map(a => ticker(a.symbol));
-  const old = b.assets.filter(a => a.price_day && b.index_day && a.price_day < b.index_day);
+  const old = b.assets.filter(a => a.price_old);
   const failed = [...b.assets, ...b.others.filter(a => !a.sold)].filter(a => a.prices_error);
   const late = b.assets.filter(a => a.prices_late && !a.prices_error);
   const named = (a: { symbol: string; name: string }) => (
@@ -165,8 +165,8 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
                       format={x => (x == null ? '—' : pct(x - 100))}
                     />
                     <Typography variant="caption" color="text.secondary">
-                      Both start at 100. The index leaves out dividends; the basket has those you
-                      record.
+                      Both start at 100. An index leaves out dividends, a fund that reinvests them
+                      (VWRP) has them in, and the basket has those you record.
                     </Typography>
                   </Section>
                 </Grid>

@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from baskets.technical import scripts
-from baskets.technical.config import currencies, templates
+from baskets.technical.config import currencies, index_symbol, stock_script, templates, yahoo_symbol
 from baskets.technical.scripts import Answer, ScriptError
 
 FROM, TO = date(2024, 6, 7), date(2024, 6, 12)
@@ -118,3 +118,68 @@ def test_symbols_in_the_templates() -> None:
     assert "const SYMBOL = 'RELIANCE';" in inr.script("nse", "reliance")
     assert "SYMBOL = 'X;ALERT(1)//.NS'" in inr.script("yahoo", "x';alert(1)//")
     assert set(templates()) == {"yahoo", "nse", "value"}
+
+
+def converted(own: str, to: str, rates: dict[str, float | None], price: float = 200) -> dict[date, float]:
+    """A price of 200 on Friday 5 and Monday 8 June 2026, with these rates of the pair that Yahoo is asked for."""
+
+    def result(currency: str, days: dict[str, float | None]) -> str:
+        noon = "Date.parse('{}T12:00:00Z') / 1000"
+        at = ", ".join(noon.format(d) for d in days)
+        meta = json.dumps({"currency": currency, "exchangeTimezoneName": "Europe/London"})
+        quote = json.dumps([{"close": list(days.values())}])
+        return f"{{ meta: {meta}, timestamp: [{at}], indicators: {{ quote: {quote} }} }}"
+
+    prices, fx = result(own, {"2026-06-05": price, "2026-06-08": price}), result("", rates)
+    fake = f"""const asked = [];
+    const fetch = async url => {{
+      const fx = url.match(/([A-Z]{{6}})=X/);
+      if (fx && fx[1] !== '{"".join(sorted((own, to), key=["GBP", "EUR", "USD", "INR"].index))}') throw new Error(fx[1]);
+      return {{ ok: true, status: 200, json: async () => ({{ chart: {{ result: [fx ? {fx} : {prices}] }} }}) }};
+    }};
+    """
+    home = currencies()[to]
+    symbol = {"USD": "X.US", "EUR": "X.DE", "GBP": "X.L"}[own]
+    since, until = date(2026, 6, 1), date(2026, 6, 30)
+    answer = scripts.run(fake + stock_script(home, "yahoo", symbol), since, until, to)
+    assert answer.currency == to
+    return answer.prices
+
+
+def test_a_price_of_another_market_is_converted_at_the_rate_of_its_day() -> None:
+    fri, mon = date(2026, 6, 5), date(2026, 6, 8)
+    assert converted("USD", "GBP", {"2026-06-05": 1.25, "2026-06-08": 1.6}) == {fri: 160, mon: 125}
+    assert converted("EUR", "GBP", {"2026-06-05": 1.25, "2026-06-08": None}) == {fri: 160, mon: 160}
+    assert converted("GBP", "USD", {"2026-06-05": 1.25, "2026-06-08": 1.6}) == {fri: 250, mon: 320}
+
+
+def test_without_a_recent_rate_the_price_is_unknown() -> None:
+    assert converted("USD", "GBP", {"2026-05-30": 1.25, "2026-06-09": 2}) == {date(2026, 6, 5): 160}
+    with pytest.raises(ScriptError, match="no price"):
+        converted("USD", "GBP", {"2026-06-09": 1.25})
+
+
+def test_a_symbol_says_which_market_when_it_is_not_the_home_one() -> None:
+    gbp, usd = currencies()["GBP"], currencies()["USD"]
+    typed = ("VOD", "vod.l", "BT.A", "VOD.US", "brk.b.us", "ASME.DE", "TCS.NS")
+    assert [yahoo_symbol(gbp, x) for x in typed] == [
+        "VOD.L",
+        "VOD.L",
+        "BT-A.L",
+        "VOD",
+        "BRK-B",
+        "ASME.DE",
+        "TCS.NS",
+    ]
+    assert [yahoo_symbol(usd, x) for x in ("VOD", "VOD.US", "BRK.B", "VOD.L")] == [
+        "VOD",
+        "VOD",
+        "BRK-B",
+        "VOD.L",
+    ]
+    assert [index_symbol(gbp, x) for x in ("^gspc", "vwrp.l", "AAPL.US", "VUSA")] == [
+        "^GSPC",
+        "VWRP.L",
+        "AAPL",
+        "VUSA.L",
+    ]

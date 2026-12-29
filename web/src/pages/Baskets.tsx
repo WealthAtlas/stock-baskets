@@ -1,7 +1,8 @@
 import { Button, Card, Link as MuiLink, MenuItem, Stack } from '@mui/material';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { day, money, pct, usePoll, usePost, type Currency, type Summary } from '../api';
+import { day, money, pct, usePoll, usePost, type Currency, type Found, type Summary } from '../api';
+import { MarketsAndIndex } from '../MarketsAndIndex';
 import { DataTable, Field, FormDialog, Loaded, PageHead, signColor } from '../ui';
 
 function NewBasket({ onClose }: { onClose: () => void }) {
@@ -9,10 +10,16 @@ function NewBasket({ onClose }: { onClose: () => void }) {
   const { data: currencies } = usePoll<Currency[]>('/currencies', 3_600_000);
   const { busy, err, post } = usePost();
   const [x, setX] = useState({ name: '', currency: '', bio: '' });
+  const [markets, setMarkets] = useState<string[]>([]);
+  const [index, setIndex] = useState<Found | null>(null);
   const set = (k: keyof typeof x) => (e: { target: { value: string } }) =>
     setX({ ...x, [k]: e.target.value });
   const save = async () => {
-    const made = await post<{ id: number }>('/baskets', x);
+    const made = await post<{ id: number }>('/baskets', {
+      ...x,
+      markets,
+      index: index?.symbol ?? '',
+    });
     // with a bio, the next step is to find stocks for it
     if (made) void nav(`/baskets/${made.id}${x.bio.trim() ? '/find' : ''}`);
   };
@@ -30,9 +37,14 @@ function NewBasket({ onClose }: { onClose: () => void }) {
         select
         label="Currency"
         value={x.currency}
-        onChange={set('currency')}
+        onChange={e => {
+          const code = e.target.value;
+          setX({ ...x, currency: code });
+          setMarkets(currencies?.find(c => c.code === code)?.markets ?? []);
+          setIndex(currencies?.find(c => c.code === code)?.index ?? null);
+        }}
         required
-        helperText="It also sets the market to search and the index to compare with. It can't be changed later."
+        helperText="Of the money you invest. It can't be changed later."
       >
         {(currencies ?? []).map(c => (
           <MenuItem key={c.code} value={c.code}>
@@ -40,6 +52,15 @@ function NewBasket({ onClose }: { onClose: () => void }) {
           </MenuItem>
         ))}
       </Field>
+      {x.currency && (
+        <MarketsAndIndex
+          currency={x.currency}
+          markets={markets}
+          onMarkets={setMarkets}
+          index={index}
+          onIndex={setIndex}
+        />
+      )}
       <Field
         label="Bio"
         value={x.bio}

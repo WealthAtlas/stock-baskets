@@ -2,7 +2,7 @@ label: Indian rupee
 market: India, NSE
 timezone: Asia/Kolkata
 suffix: .NS
-indexes:  # to choose from on the Settings page; the first is used until then
+indexes:  # offered first when choosing one; a new basket starts with the first
   "^CRSLDX": Nifty 500
   "^NSEI": Nifty 50
   "^NSMIDCP": Nifty Next 50

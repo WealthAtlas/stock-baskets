@@ -13,7 +13,9 @@ Uses the `baskets` MCP tools. Nothing here places an order: the user has already
 3. Ask for a missing day, quantity, price or amount. Never take a price from the market for a trade: only the user knows what they paid.
 4. Every trade gets a `why`. Ask once if the user gave none: for a buy, the reason to own it and what would make them sell. `basket-review` checks against it.
 
-- **New basket:** a name, a currency (INR, USD or GBP; it can't change later) and a bio: what it is after, how long to hold, what to avoid.
+- **New basket:** a name, a currency (INR, USD or GBP; it can't change later) and a bio: what it is after, how long to hold, what to avoid. The markets it buys in and what it is
+  compared with can be chosen, now or later; say what it starts with.
+- **A stock from another market** (`ASME.DE`, `AAPL.US`): ask for the `total` in the basket's currency that the broker shows, never convert a price yourself.
 - **Capital** pays for buys; sales and dividends go back to it. A buy that costs more than the cash is refused with the missing amount. Tell the
   user, and repeat it with `add_capital` only after a yes.
 - **New stock:** `find_stock` for its symbol. A buy adds it by itself; `add_asset` is for following one before buying. Prices come from Yahoo; only when those are wrong,

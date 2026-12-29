@@ -2,7 +2,7 @@ label: US dollar
 market: US
 timezone: America/New_York
 suffix: ""
-indexes:  # to choose from on the Settings page; the first is used until then
+indexes:  # offered first when choosing one; a new basket starts with the first
   "^GSPC": S&P 500
   "^NDX": Nasdaq 100
   "^IXIC": Nasdaq Composite

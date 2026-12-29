@@ -4,8 +4,17 @@ import { logProblem, sendProblems } from './log';
 export interface Currency {
   code: string;
   label: string;
-  /** where stocks in it trade */
+  /** what a new basket in it buys in, and is compared with, until the user chooses */
+  markets: string[];
+  index: Found;
+}
+
+/** Where a basket can buy. Its code is its currency. */
+export interface Market {
+  code: string;
   market: string;
+  /** offered first when choosing what to compare with */
+  indexes: Found[];
 }
 
 /** A basket in the list. Growth is in percent; null is unknown. */
@@ -14,6 +23,10 @@ export interface Summary {
   name: string;
   currency: string;
   bio: string;
+  /** where it buys: the codes of the markets */
+  markets: string[];
+  /** Yahoo's symbol */
+  index_symbol: string;
   index_label: string;
   value: number | null;
   /** what was put in, less what was taken out */
@@ -37,8 +50,12 @@ export interface Asset {
   kind: string;
   /** JavaScript that gives the prices; empty when they are only uploaded */
   script: string;
+  /** of its market; its price is in the basket's */
+  currency: string;
   price: number | null;
   price_day: string | null;
+  /** much older than the index */
+  price_old: boolean;
   prices_error: string;
   prices_late: boolean;
 }
@@ -137,6 +154,9 @@ export interface Basket extends Summary {
 export interface Found {
   symbol: string;
   name: string;
+  /** of its market */
+  currency?: string;
+  market?: string;
 }
 
 /** What a scan of the market looks for. */
@@ -210,15 +230,11 @@ export interface Finder {
 export interface Settings {
   model: string;
   effort: string;
-  /** by currency, the symbol of the index to compare with */
-  index: Record<string, string>;
 }
 
 export interface SettingsPage {
   settings: Settings;
   models: string[];
-  /** the indexes to choose from: symbol -> label */
-  currencies: { code: string; indexes: Record<string, string> }[];
   /** what runs Claude */
   command: string;
   /** the folder with the data */

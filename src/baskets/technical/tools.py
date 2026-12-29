@@ -16,6 +16,8 @@ AGENT = "baskets-mcp"  # so that the logs tell Claude from the pages
 READS = ToolAnnotations(read_only_hint=True)
 CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
+MarketCode = Literal["GBP", "USD", "EUR", "INR"]
+
 server = MCPServer(
     "baskets",
     instructions="The user's baskets of stocks. Figures are worked out by the app: quote them, never work one out. null is unknown, never 0. "
@@ -146,14 +148,17 @@ def add_pick(basket_id: int, symbol: str) -> dict[str, Any]:
 
 
 @server.tool(annotations=READS)
-def find_stock(currency: str, name: str) -> dict[str, Any]:
-    """Stocks of the currency's market by a part of the name or symbol: the symbol to use everywhere else."""
-    return {"stocks": call("GET", "/stocks", currency=currency, q=name)}
+def find_stock(basket_id: int, name: str) -> dict[str, Any]:
+    """Stocks of the markets that a basket buys in, by a part of the name or symbol: the symbol to use everywhere else for this basket. One from
+    another market than the home one of its currency ends with it: ASME.DE, VOD.US, VOD.L."""
+    b = call("GET", f"/baskets/{basket_id}")
+    return {"stocks": call("GET", "/stocks", currency=b["currency"], markets=",".join(b["markets"]), q=name)}
 
 
 @server.tool(annotations=READS)
 def get_figures(currency: str, symbol: str) -> dict[str, Any]:
-    """Price, valuation, debt, profitability, growth and the next results date of one stock, by its symbol on the exchange."""
+    """Price, valuation, debt, profitability, growth and the next results date of one stock, by its symbol in a basket of
+    this currency. The figures are in the currency of the stock's own market, which the answer names."""
     return dict(call("GET", "/figures", currency=currency, symbol=symbol))
 
 
@@ -161,15 +166,24 @@ def get_figures(currency: str, symbol: str) -> dict[str, Any]:
 
 
 @server.tool(annotations=CHANGES)
-def create_basket(name: str, currency: str, bio: str) -> dict[str, Any]:
-    """The bio says in plain words what the basket is after, how long to hold and what to avoid. The currency can't be changed later."""
-    return dict(call("POST", "/baskets", {"name": name, "currency": currency, "bio": bio}))
+def create_basket(
+    name: str, currency: str, bio: str, markets: list[MarketCode] | None = None, index: str = ""
+) -> dict[str, Any]:
+    """The bio says in plain words what the basket is after, how long to hold and what to avoid. The currency (INR, USD or GBP) can't be changed
+    later. `markets` is where it buys: GBP is London, USD the US, EUR Germany, INR India; prices are converted to the basket's currency. `index` is what
+    it is compared with: an index (^GSPC), or any stock or fund (VWRP.L, AAPL.US). Left out, both are what the currency starts with."""
+    body = {"name": name, "currency": currency, "bio": bio, "markets": markets or [], "index": index}
+    return dict(call("POST", "/baskets", body))
 
 
 @server.tool(annotations=CHANGES)
-def edit_basket(basket_id: int, name: str, bio: str, why: str) -> dict[str, Any]:
-    """Replaces name and bio. The earlier bio stays in the changelog, with why it changed."""
-    return dict(call("POST", f"/baskets/{basket_id}", {"name": name, "bio": bio, "note": why}))
+def edit_basket(
+    basket_id: int, name: str, bio: str, why: str, markets: list[MarketCode] | None = None, index: str = ""
+) -> dict[str, Any]:
+    """Replaces name and bio, and markets and index when given (see create_basket). The earlier bio stays in the changelog, with why it changed. A new
+    index counts from the basket's first day."""
+    body = {"name": name, "bio": bio, "note": why, "markets": markets or [], "index": index}
+    return dict(call("POST", f"/baskets/{basket_id}", body))
 
 
 @server.tool(annotations=READS)
@@ -238,12 +252,14 @@ def record_trade(
     day: str,
     symbol: str,
     quantity: float,
-    price: float,
     why: str,
+    price: float | None = None,
     fees: float = 0,
+    total: float | None = None,
     add_capital: bool = False,
 ) -> dict[str, Any]:
-    """Records a trade that the user has already made at the broker. `why` is what a later review checks the asset against. A buy is paid from the basket's cash. When that is not enough it is refused
+    """Records a trade that the user has already made at the broker. `why` is what a later review checks the asset against. Money is in the basket's currency:
+    give price and fees, or for a stock from another market the `total` that the broker charged or paid, fees and exchange included. A buy is paid from the basket's cash. When that is not enough it is refused
     with the missing amount; `add_capital` adds that much capital too, only after the user agreed."""
     body = {
         "kind": kind,
@@ -252,6 +268,7 @@ def record_trade(
         "quantity": quantity,
         "price": price,
         "fees": fees,
+        "total": total,
         "note": why,
         "add_capital": add_capital,
     }

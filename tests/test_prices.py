@@ -42,7 +42,7 @@ def test_one_broken_script_does_not_stop_the_others(tmp_path: Path, monkeypatch:
     s.record(1, "money_in", today, 5, today)
     prices.refresh(s)
     assert s.prices(1) == {"B": {today: 5}} and s.fetches(1)["A"]["error"] == "source is down"
-    assert s.prices(0) == {"^CRSLDX": {today: 5}} and len(asked) == 3  # C has no script
+    assert s.prices(0) == {"^CRSLDX INR": {today: 5}} and len(asked) == 3  # C has no script
     asked.clear()
     prices.refresh(s, 1, "B")
     assert sorted(asked)[-1] == "good" and len(asked) == 2  # B and the index

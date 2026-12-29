@@ -1,0 +1,11 @@
+label: Euro
+market: Germany, Xetra  # where Revolut buys European shares: ASML is ASME there
+timezone: Europe/Berlin
+suffix: .DE
+only_market: true  # its stocks can be bought by any basket, but no basket is kept in it
+indexes:
+  "^GDAXI": DAX
+  "^STOXX50E": Euro Stoxx 50
+  "^STOXX": Stoxx Europe 600
+screener: { region: de, exchanges: [GER] }
+min_turnover: 1000000  # money traded in a stock on a usual day; less is too hard to sell

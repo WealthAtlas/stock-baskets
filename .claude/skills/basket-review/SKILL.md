@@ -9,7 +9,7 @@ Uses the `baskets` MCP tools. Quote the app's figures; never work one out.
 
 1. `list_baskets`, or `get_basket` for one. Problems with prices come first (`prices_error`, `prices_late`, `jumps`, a null value): a figure that
    rests on them is not to be trusted, so say it before anything else.
-2. **How it did:** growth next to its index over the same time (the index leaves out dividends). Say plainly when it is behind.
+2. **How it did:** growth next to its index over the same time (an index leaves out dividends, a fund that reinvests them has them in). Say plainly when it is behind.
 3. **What did it:** `contributions`, sold assets included. `points` add up to the growth of the basket, `gain` is money. An asset's own `growth` is on
    its cost, so a small holding can grow a lot and contribute little.
 4. **Each asset held, against why it was bought:** the `note` of its buys in the changelog. Search the web for news that breaks that reason or meets what

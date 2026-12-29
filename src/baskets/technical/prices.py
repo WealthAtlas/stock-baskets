@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 from baskets.technical import logs, scripts
-from baskets.technical.config import currencies, index_script
+from baskets.technical.config import currencies, markets, place
 from baskets.technical.store import Source, Store
 
 log = logging.getLogger("baskets.prices")
@@ -30,13 +30,17 @@ def refresh(
     """
 
     def one(s: Source) -> None:
-        c = currencies()[s.currency]
-        since, today = s.needed if again and s.basket_id else ask_from(s), c.today()
+        since = s.needed if again and s.basket_id else ask_from(s)
+        if s.basket_id:
+            until = today = place(currencies()[s.currency], s.symbol)[0].today()
+        else:  # it can be of any market: a day is over when it is over in all
+            days = [m.today() for m in markets().values()]
+            until, today = max(days), min(days)
         try:
             answer = logs.call(
                 "Prices",
                 f"{s.symbol} from {since}",
-                lambda: scripts.run(s.script or index_script(s.symbol), since, today, s.currency),
+                lambda: scripts.run(s.script, since, until, s.currency),
                 lambda a: f"{len(a.prices)} days, the last {max(a.prices)}",
             )
         except Exception as e:

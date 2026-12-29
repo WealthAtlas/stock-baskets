@@ -202,7 +202,7 @@ def test_what_is_asked_of_a_script(s: Store) -> None:
     assert (source(s).asked_from, source(s).last) == (MON, MON)  # WED is not over, TUE is the user's
     buy(s, MON - timedelta(30))
     assert source(s).needed == MON - timedelta(30) - store_module.MARGIN
-    assert source(s, "^CRSLDX").basket_id == 0
+    assert source(s, "^CRSLDX INR").basket_id == 0
     s.change_asset(1, Asset("A", script="two"))
     assert source(s).asked_from is None and s.prices(1)["A"][MON] == 100
     s.save_prices(x, MON, {TUE - timedelta(9): 7}, {}, WED)  # the old script's answer comes too late
@@ -226,7 +226,13 @@ def test_an_earlier_bio_is_kept_with_why_it_changed(s: Store) -> None:
         ("Win export orders", ""),
         ("Low debt", "Orders dried up"),
     ]
-    assert s.baskets() == [{"id": 1, "name": "Exporters 2", "currency": "INR", "bio": "Low debt"}]
+    (b,) = s.baskets()
+    assert (b["name"], b["bio"], b["markets"], b["index_symbol"]) == (
+        "Exporters 2",
+        "Low debt",
+        ["INR"],
+        "^CRSLDX",
+    )
 
 
 def test_an_asset_can_go_before_it_is_bought(s: Store) -> None:
@@ -280,7 +286,7 @@ def test_the_data_of_the_first_version_is_kept(tmp_path: Path) -> None:
     assert s.prices(1) == {}  # adjusted for splits, so not what was paid that day: fetched again
     s.delete(1, 1, WED)  # the capital that came with the buy still belongs to it
     assert s.events(1) == []
-    with sqlite3.connect(tmp_path / "before-version-4.db") as c:
+    with sqlite3.connect(tmp_path / "before-version-5.db") as c:
         assert c.execute("SELECT close FROM closes").fetchall() == [(50,)]
     assert [b["id"] for b in Store(tmp_path).baskets()] == [1, 2]  # opened again: nothing more to do
 
@@ -309,7 +315,7 @@ def test_the_first_tables_of_version_1_lose_the_plan_columns(tmp_path: Path) -> 
     assert [e.note for e in s.events(1) if e.kind == "buy"] == ["Cheap. Orders. Sell below 80"]
     s.add_asset(1, Asset("C"), date(2026, 12, 29))
     assert s.rules(1) is None and s.last_scan(1) is None
-    with sqlite3.connect(tmp_path / "before-version-4.db") as c:
+    with sqlite3.connect(tmp_path / "before-version-5.db") as c:
         assert c.execute("SELECT reason FROM assets").fetchall() == [("Orders",), ("Orders",)]
 
 
@@ -336,4 +342,36 @@ def test_the_prices_of_an_index_move_to_its_own_symbol(tmp_path: Path) -> None:
         c.execute("INSERT INTO fetches VALUES (0, 'INR', '2026-12-01', NULL, '')")
         c.execute("PRAGMA user_version = 3")
     s = Store(tmp_path)
-    assert s.prices(0) == {"^CRSLDX": {date(2026, 12, 28): 100}} and list(s.fetches(0)) == ["^CRSLDX"]
+    assert s.prices(0) == {"^CRSLDX INR": {date(2026, 12, 28): 100}} and list(s.fetches(0)) == ["^CRSLDX INR"]
+
+
+def test_baskets_keep_their_market_and_index_when_these_become_a_choice(tmp_path: Path) -> None:
+    s = Store(tmp_path)
+    for name, currency in (("Cars", "INR"), ("UK", "GBP")):
+        s.create(name, currency, "", MON)
+    with sqlite3.connect(s.file) as c:  # as version 4 had it
+        for column in ("markets", "index_symbol", "index_label"):
+            c.execute(f"ALTER TABLE baskets DROP COLUMN {column}")
+        c.execute(
+            """INSERT INTO settings VALUES ('index', '{"INR": "^NSEI", "GBP": "^FTAS"}'), ('model', '"m"')"""
+        )
+        c.execute(
+            "INSERT INTO prices VALUES (0, '^NSEI', '2026-12-28', 100, 1, 0), (0, '^FTAS', '2026-12-28', 5, 1, 0)"
+        )
+        c.execute("PRAGMA user_version = 4")
+    s = Store(tmp_path)
+    assert [(b["markets"], b["index_symbol"], b["index_label"]) for b in s.baskets()] == [
+        (["INR"], "^NSEI", "Nifty 50"),
+        (["GBP"], "^FTAS", "FTSE All-Share"),
+    ]
+    day = date(2026, 12, 28)
+    assert s.prices(0) == {"^NSEI INR": {day: 100}, "^FTAS GBP": {day: 5}} and s.settings() == {"model": "m"}
+
+
+def test_one_index_is_kept_apart_for_each_currency(s: Store) -> None:
+    for currency in ("GBP", "USD", "GBP"):
+        i = s.create(currency, currency, "", MON, ["USD"], ("AAPL", "Apple"))
+        s.record(i, "money_in", MON, 5, WED)
+    found = {x.symbol: x for x in s.sources() if not x.basket_id}
+    assert sorted(found) == ["AAPL GBP", "AAPL USD"]
+    assert "const TO = 'GBP'" in found["AAPL GBP"].script and "'AAPL'" in found["AAPL GBP"].script

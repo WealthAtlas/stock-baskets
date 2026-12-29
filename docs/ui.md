@@ -10,6 +10,7 @@ apps read as one: its colours, type and glass are in `theme.ts`. The frame is `L
 | A form | `FormDialog` with `Field`s. It stays open and says why when saving failed |
 | A table | `DataTable`: columns, rows, an empty message |
 | Choosing a stock by name | `StockPicker` |
+| Where a basket buys and what it is compared with | `MarketsAndIndex` |
 | Lines over time; money against what was put in; parts of a whole | `Lines`; `MoneyLines`; `Pie`, all in `Chart.tsx`. No other chart library |
 | A page's title with its buttons and the way back | `PageHead` |
 | A titled card. `padded` for anything but a table | `Section` |
