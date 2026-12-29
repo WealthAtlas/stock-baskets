@@ -23,6 +23,15 @@ delete `baskets.db-wal` and `baskets.db-shm`, and put the copy in the place of `
 Add one asset per basket, market-priced, with the script under "Wealth Atlas" in [docs/architecture.md](docs/architecture.md). When money goes in or out,
 the changelog shows the line to record there.
 
+## Let a crew build a story
+
+[wealth-crew](https://github.com/WealthAtlas/wealth-crew) runs a story through product, architect, developers, reviewer and tester, and opens a pull request that you
+merge. The profile is `ops/crew`; crew's README, "More than one project", says how to name it `baskets` once. Then, in cmux:
+
+```sh
+CREW_PROFILE=baskets wealth-crew deliver SB-1 --story-file story.md
+```
+
 ## More
 
 [What it is and why](docs/product.md), [how it is built](docs/architecture.md), [where the data comes from](docs/data-sources.md).

@@ -1,0 +1,2 @@
+- A loss is not a bug, a wrong figure is. Work out the right figure by hand from the events and the closes, and say in `design.md` which step gives the wrong one.
+- To look into the owner's own basket, use GET requests to `127.0.0.1:8770` only. Reproduce it with made-up events in the test.

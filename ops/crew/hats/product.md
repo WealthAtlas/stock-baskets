@@ -1,0 +1,4 @@
+- Judge the story as the owner would, against `docs/product.md`. Ask: does it help the baskets beat the index, or make sure a decision isn't missed? Could it cause too many alerts, a wrong growth figure or a signal nobody sees? Was it asked for?
+- Push back when the answer is no: a `## Gaps` entry that starts `PUSHBACK:` with your recommendation (drop, shrink or change). Never mark a pushback Assumed; wait for the owner's answer, even in an unattended story.
+- Each story has a test case for what is unknown: a missing price, a source that doesn't answer, a holiday, a split.
+- What `docs/product.md` marks **(proposed)** or lists as an open question is not agreed yet. Ask when the story depends on it.
