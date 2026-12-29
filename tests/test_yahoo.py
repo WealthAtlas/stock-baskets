@@ -1,42 +1,99 @@
 """On answers saved from Yahoo on 29 December 2026. Never on the network."""
 
-from datetime import date
-from io import StringIO
+from typing import Any
 
-import pandas as pd
+import pytest
 
-from baskets.technical.yahoo import company, read
+from baskets.business.changes import Refused
+from baskets.technical import yahoo
+from baskets.technical.config import currencies
 
-NVDA = """Date,Close,Adj Close,Dividends,Stock Splits
-2024-06-07 00:00:00-04:00,120.888000,120.351929,0.00,0.0
-2024-06-10 00:00:00-04:00,121.790001,121.249931,0.00,10.0
-2024-06-11 00:00:00-04:00,120.910004,120.383713,0.01,0.0
-2024-06-12 00:00:00-04:00,,,0.00,0.0
-"""
-
-
-def test_closes_and_splits() -> None:
-    p = read(pd.read_csv(StringIO(NVDA), index_col=0, parse_dates=True))
-    assert p.splits == {date(2024, 6, 10): 10}
-    # not Adj Close, which is lowered by dividends; and a day without a close is left out
-    assert p.closes == {
-        date(2024, 6, 7): 120.888,
-        date(2024, 6, 10): 121.790001,
-        date(2024, 6, 11): 120.910004,
-    }
+TCS: dict[str, Any] = {
+    "longName": "Tata Consultancy Services Limited",
+    "currency": "INR",
+    "returnOnEquity": 0.45573002,
+    "debtToEquity": 9.83,
+    "revenueGrowth": 0.112,
+    "dividendYield": 1.93,
+    "fiftyTwoWeekChangePercent": -23.235184,
+    "trailingPE": 17.3188,
+    "currentPrice": 2470.7,
+}
 
 
-def test_a_day_is_the_exchanges_own() -> None:
-    table = pd.DataFrame({"Close": [1334.35]}, index=pd.to_datetime(["2024-10-28 00:00:00+05:30"]))
-    assert list(read(table).closes) == [date(2024, 10, 28)]
-
-
-def test_company() -> None:
-    info = {"longName": "Reliance Industries Limited", "currency": "INR", "sector": "Energy"}
-    found = company("RELIANCE.NS", info)
-    assert found and (found.name, found.currency, found.sector) == (
-        "Reliance Industries Limited",
-        "INR",
-        "Energy",
+def test_figures_are_in_percent_and_unknown_is_none() -> None:
+    x = yahoo.read("TCS.NS", TCS)
+    assert (x["roe"], x["debt_to_equity"], x["sales_growth_quarter"], x["dividend_yield"]) == (
+        45.573,
+        9.83,
+        11.2,
+        1.93,
     )
-    assert company("NOSUCHXYZ.NS", {"trailingPegRatio": None}) is None
+    assert (x["price"], x["pe"], x["change_52w"]) == (2470.7, 17.3188, -23.2352)
+    assert x["pb"] is None and x["results_expected"] is None
+
+
+def test_london_is_quoted_in_pence() -> None:
+    x = yahoo.read("SHEL.L", {"currency": "GBp", "currentPrice": 3894.5, "marketCap": 217866469376})
+    assert (x["currency"], x["price"], x["market_cap"]) == ("GBP", 38.945, 217866469376)
+
+
+def test_an_unknown_stock() -> None:
+    with pytest.raises(Refused, match="doesn't know"):
+        yahoo.read("NOPE.NS", {"trailingPegRatio": None})
+
+
+def test_filters_become_yahoos_question() -> None:
+    q = yahoo.query(
+        currencies()["INR"], [{"field": "pe", "min": 5, "max": 25}], ["Industrials"], ["Auto Parts"]
+    ).to_dict()
+    said = str(q)
+    assert (
+        "'region', 'in'" in said
+        and "'NSI'" in said
+        and "'Industrials'" in said
+        and "'Auto Parts'" in said
+        and "'or'" in said.lower()
+    )
+    assert "'gte', 'operands': ['peratio.lasttwelvemonths', 5]" in said.lower().replace('"', "'")
+    assert "'lte', 'operands': ['peratio.lasttwelvemonths', 25]" in said.lower().replace('"', "'")
+
+
+def test_every_filter_is_one_that_yahoo_has() -> None:
+    for c in currencies().values():
+        yahoo.query(c, [{"field": f, "min": 1} for f in yahoo.FIELDS], [], [])
+
+
+def test_accounts_in_another_currency_give_no_multiples() -> None:
+    info = {
+        "currency": "GBp",
+        "currentPrice": 3894.5,
+        "priceToBook": 1.5,
+        "freeCashflow": 5,
+        "marketCap": 100,
+        "trailingEps": 430,
+    }
+    x = yahoo.read("SHEL.L", {**info, "financialCurrency": "USD"})
+    assert (x["pb"], x["cash_yield"], x["earnings_per_share"]) == (None, None, 4.3)
+    x = yahoo.read("REL.L", {**info, "financialCurrency": "GBP"})
+    assert (x["pb"], x["cash_yield"]) == (1.5, 5)
+
+
+@pytest.mark.parametrize(
+    ("filters", "sectors", "why"),
+    [
+        ([{"field": "cheapness", "min": 1}], [], "No such filter"),
+        ([{"field": "pe"}], [], "needs a min"),
+        ([], ["Shops"], "No such sector"),
+    ],
+)
+def test_a_wrong_filter_says_what_there_is(
+    filters: list[dict[str, Any]], sectors: list[str], why: str
+) -> None:
+    with pytest.raises(Refused, match=why):
+        yahoo.query(currencies()["USD"], filters, sectors, [])
+
+
+def test_an_unknown_industry_is_refused() -> None:
+    with pytest.raises(Refused, match="No such industry: Cars"):
+        yahoo.query(currencies()["USD"], [], [], ["Cars"])

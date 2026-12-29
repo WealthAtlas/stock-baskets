@@ -2,7 +2,19 @@ from datetime import date, timedelta
 
 import pytest
 
-from baskets.business.growth import Closes, Event, Kind, Point, cash, change, history, positions, units_moved
+from baskets.business.growth import (
+    Closes,
+    Event,
+    Kind,
+    Part,
+    Point,
+    cash,
+    change,
+    history,
+    parts,
+    positions,
+    units_moved,
+)
 
 D = [date(2026, 3, 2) + timedelta(days=i) for i in range(10)]
 
@@ -50,7 +62,7 @@ def test_withdrawn_money_sells_units() -> None:
 
 
 SPLIT = [*START, ev(3, 1, "split", 0, "A", 2)]
-HALVED: Closes = {"A": {D[0]: 50, D[1]: 50}}
+HALVED: Closes = {"A": {D[0]: 100, D[1]: 50}}  # as traded
 
 
 def test_a_split_is_not_a_crash() -> None:
@@ -58,12 +70,24 @@ def test_a_split_is_not_a_crash() -> None:
     assert a.unit_price == b.unit_price == 100
     (p,) = positions(SPLIT, HALVED, D[1])
     assert (p.quantity, p.cost, p.value, p.growth) == (20, 1000, 1000, 0)
-    assert positions(SPLIT, HALVED, D[0])[0].value == 1000  # the day before: 10 held, 50 in Yahoo's closes
+    assert positions(SPLIT, HALVED, D[0])[0].value == 1000  # the day before: 10 held at 100
 
 
-def test_a_split_after_the_sale_still_counts_for_the_days_before_it() -> None:
+def test_a_price_from_before_the_split_is_divided_until_there_is_a_new_one() -> None:
+    events = [*START, ev(3, 2, "split", 0, "A", 2)]
+    closes: Closes = {"A": {D[0]: 100, D[4]: 55}}
+    assert [p.value for p in history(events, closes, D[:5])] == [1000, 1000, 1000, 1000, 1100]
+    late = [
+        *events,
+        ev(4, 3, "money_in", 500),
+        ev(5, 3, "buy", 500, "A", 10),
+    ]  # bought after it, at a price from before
+    assert at(late, closes, 3).value == 1500
+
+
+def test_a_split_after_the_sale_changes_nothing() -> None:
     sold = [*START, ev(3, 1, "sell", 1000, "A", 10), ev(4, 2, "split", 0, "A", 2)]
-    assert [p.unit_price for p in history(sold, HALVED, D[:3])] == [100, 100, 100]
+    assert [p.unit_price for p in history(sold, {"A": {D[0]: 100}}, D[:3])] == [100, 100, 100]
 
 
 def test_a_split_leaves_other_stocks_alone() -> None:
@@ -141,6 +165,53 @@ def test_a_rounding_rest_is_not_a_holding() -> None:
     thirds = [ev(1, 0, "money_in", 100), ev(2, 0, "buy", 100, "A", 1)]
     thirds += [ev(3 + i, 1, "sell", 33, "A", 1 / 3) for i in range(3)]
     assert positions(thirds, A, D[1]) == []
+
+
+def points(events: list[Event], closes: Closes, day: int) -> dict[str, float | None]:
+    return {p.symbol: p.points for p in parts(events, closes, D[day])}
+
+
+def test_the_parts_add_up_to_the_growth() -> None:
+    closes: Closes = {"A": {D[0]: 100, D[1]: 110, D[3]: 99}, "B": {D[1]: 50, D[2]: 60, D[3]: 45}}
+    events = [
+        *START,
+        ev(3, 1, "money_in", 1100),
+        ev(4, 1, "buy", 1000, "B", 20),
+        ev(5, 2, "dividend", 30, "A"),
+        ev(6, 2, "sell", 610, "B", 10),
+        ev(7, 2, "money_out", 400),
+        ev(8, 3, "sell", 440, "B", 10),
+    ]
+    now = at(events, closes, 3)
+    found = parts(events, closes, D[3])
+    assert [p.symbol for p in found] == ["A", "B"]
+    assert [p.gain for p in found] == [20, 50]  # A: 990 + 30 - 1000. B: 610 + 440 - 1000
+    assert now.value == 1000 + 1100 - 400 + 20 + 50
+    assert now.unit_price is not None
+    assert sum(p.points or 0 for p in found) == pytest.approx(now.unit_price - 100)
+    # A by hand: +100 on 10 units, +30 on 20, then 1100 -> 990 on the units left after 400 came out at 2440 / 20
+    assert found[0].points == pytest.approx(10 + 30 / 20 - 110 / (20 - 400 / 122))
+
+
+def test_a_split_is_no_gain() -> None:
+    assert parts(SPLIT, HALVED, D[1]) == [Part("A", 0, 0)]
+
+
+def test_a_part_is_unknown_without_a_price() -> None:
+    both = [*START, ev(3, 0, "money_in", 100), ev(4, 0, "buy", 100, "B", 1)]
+    found = parts(both, A, D[1])
+    assert found == [Part("A", 100, pytest.approx(100 / 11)), Part("B", None, None)]
+    # money moved while B had no price: from then on nobody knows the units, but the gain in money is known
+    later: Closes = {**A, "B": {D[2]: 130}}
+    assert parts([*both, ev(5, 1, "money_in", 50)], later, D[2]) == [
+        Part("A", 100, None),
+        Part("B", 30, None),
+    ]
+
+
+def test_a_dividend_after_everything_was_withdrawn_is_a_gain_but_no_growth() -> None:
+    events = [*OUT, ev(5, 2, "dividend", 55, "A")]
+    assert parts(events, A, D[3]) == [Part("A", 155, 10)]
 
 
 def test_events_after_today_are_not_held_yet() -> None:

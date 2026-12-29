@@ -47,7 +47,7 @@ export default tseslint.config(
   // docs/ui.md, as far as a linter can see it
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/App.tsx', 'src/Chart.tsx'],
+    ignores: ['src/theme.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',
@@ -57,7 +57,7 @@ export default tseslint.config(
         })),
         {
           selector:
-            'Property[key.name="fontSize"] Literal[raw=/^[0-9.]+$/]:not([raw=/^(12|14|16|20|28|40)$/])',
+            'Property[key.name="fontSize"] Literal[raw=/^[0-9.]+$/]:not([raw=/^(12|14|16|20|24|32|40)$/])',
           message: 'Take a size of the type scale: see docs/ui.md.',
         },
       ],
@@ -78,7 +78,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/api.ts'],
+    ignores: ['src/api.ts', 'src/log.ts'],
     rules: {
       'no-restricted-globals': [
         'error',
@@ -88,7 +88,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/ui.tsx'],
+    ignores: ['src/ui.tsx', 'src/pages/Logs.tsx'], // its rows open
     rules: {
       'no-restricted-imports': [
         'error',

@@ -12,6 +12,14 @@ class Refused(Exception):
     """The change is not saved. The text is for the user."""
 
 
+class Short(Refused):
+    """A buy costs more than the capital that is free. Nothing is saved until the user agrees to add what is missing."""
+
+    def __init__(self, missing: float, day: date) -> None:
+        super().__init__(f"The buy costs {missing:,.2f} more than the cash that was free on {day:%-d %b %Y}")
+        self.missing = missing
+
+
 def check(events: Sequence[Event], today: date) -> None:
     """Goes through all events in order, so it also finds a later event that a correction made impossible."""
     book, seen = Book(), set()
@@ -21,7 +29,7 @@ def check(events: Sequence[Event], today: date) -> None:
             raise Refused(f"{on} is in the future")
         if e.amount <= 0 and e.kind != "split":
             raise Refused("The amount must be more than 0")
-        if e.quantity <= 0 and e.kind in ("buy", "sell"):
+        if e.quantity <= 0 and e.kind in ("buy", "sell", "split"):
             raise Refused("The quantity must be more than 0")
         held = book.held.get(e.symbol, 0)
         if e.kind == "sell" and e.quantity > held + TINY:  # no mutate: a rounding allowance

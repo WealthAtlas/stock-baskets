@@ -1,5 +1,5 @@
 - Business code gets prices, news and Claude passed in; `tests/test_architecture.py` fails on a broken boundary. Only `yahoo.py` knows `yfinance`.
 - Unknown is `None` all the way to the page, never 0 or a guess. An unknown price sets off no alert.
-- Closes and splits are saved from one answer, together. A change to a basket goes through `store.py`, in one transaction, checked against all its events.
+- Prices are as traded on their day; a saved one of a past day never changes. Prices and splits of a script are saved from one answer, together. A change to a basket goes through `store.py`, in one transaction, checked against all its events.
 - Tests are written with the code, not before it, for what could give a wrong figure, a wrong alert or lost data. They never use the network: save the answer of a source and test on that.
 - `ops/check.py` breaks the changed lines of the `MONEY` files on purpose. Sharpen a test for a break nobody noticed; `# no mutate: <why>` is only for a break that changes nothing real.

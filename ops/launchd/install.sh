@@ -30,13 +30,15 @@ fi
 
 uv=$(command -v uv) || { echo "uv not found on PATH" >&2; exit 2; }
 command -v pnpm >/dev/null || { echo "pnpm not found on PATH" >&2; exit 2; }
+node=$(command -v node) || { echo "node not found on PATH" >&2; exit 2; }  # runs the price scripts
+"$node" --permission --allow-net -e 0 2>/dev/null || { echo "node is too old: price scripts need version 25 or later" >&2; exit 2; }
 uv sync --project "$repo" --quiet
 pnpm --dir "$repo/web" install --frozen-lockfile
 pnpm --dir "$repo/web" build
 
 mkdir -p "$home/logs" "$HOME/Library/LaunchAgents"
 stop
-sed -e "s|__REPO__|$repo|g" -e "s|__UV__|$uv|g" -e "s|__HOME__|$home|g" -e "s|__LOGS__|$home/logs|g" \
+sed -e "s|__REPO__|$repo|g" -e "s|__UV__|$uv|g" -e "s|__NODE__|$node|g" -e "s|__HOME__|$home|g" -e "s|__LOGS__|$home/logs|g" \
   "$repo/ops/launchd/$name.plist" > "$out"
 plutil -lint "$out" >/dev/null
 launchctl bootstrap "$domain" "$out"

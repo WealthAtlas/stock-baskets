@@ -1,19 +1,20 @@
-import { Button, Link as MuiLink, MenuItem, Paper, Stack } from '@mui/material';
+import { Button, Card, Link as MuiLink, MenuItem, Stack } from '@mui/material';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { day, money, pct, usePoll, usePost, type Country, type Summary } from '../api';
+import { day, money, pct, usePoll, usePost, type Currency, type Summary } from '../api';
 import { DataTable, Field, FormDialog, Loaded, PageHead, signColor } from '../ui';
 
 function NewBasket({ onClose }: { onClose: () => void }) {
   const nav = useNavigate();
-  const { data: countries } = usePoll<Country[]>('/countries', 3_600_000);
+  const { data: currencies } = usePoll<Currency[]>('/currencies', 3_600_000);
   const { busy, err, post } = usePost();
-  const [x, setX] = useState({ name: '', country: '', goal: '' });
+  const [x, setX] = useState({ name: '', currency: '', bio: '' });
   const set = (k: keyof typeof x) => (e: { target: { value: string } }) =>
     setX({ ...x, [k]: e.target.value });
   const save = async () => {
     const made = await post<{ id: number }>('/baskets', x);
-    if (made) void nav(`/baskets/${made.id}`);
+    // with a bio, the next step is to find stocks for it
+    if (made) void nav(`/baskets/${made.id}${x.bio.trim() ? '/find' : ''}`);
   };
   return (
     <FormDialog
@@ -27,25 +28,25 @@ function NewBasket({ onClose }: { onClose: () => void }) {
       <Field label="Name" value={x.name} onChange={set('name')} required autoFocus />
       <Field
         select
-        label="Country"
-        value={x.country}
-        onChange={set('country')}
+        label="Currency"
+        value={x.currency}
+        onChange={set('currency')}
         required
-        helperText="It sets the exchange, the currency and the index to compare with. It can't be changed later."
+        helperText="It also sets the market to search and the index to compare with. It can't be changed later."
       >
-        {(countries ?? []).map(c => (
+        {(currencies ?? []).map(c => (
           <MenuItem key={c.code} value={c.code}>
-            {c.label}, {c.currency}
+            {c.code}, {c.label}
           </MenuItem>
         ))}
       </Field>
       <Field
-        label="Goal"
-        value={x.goal}
-        onChange={set('goal')}
+        label="Bio"
+        value={x.bio}
+        onChange={set('bio')}
         multiline
         minRows={3}
-        helperText="What it is after, how long to hold, what to avoid."
+        helperText="What it is after, how long to hold, what to avoid. Claude finds the stocks from this."
       />
     </FormDialog>
   );
@@ -63,11 +64,11 @@ export default function Baskets() {
       </PageHead>
       <Loaded data={data} error={error}>
         {baskets => (
-          <Paper sx={{ overflowX: 'auto' }}>
+          <Card sx={{ overflowX: 'auto' }}>
             <DataTable
               rows={baskets}
               rowKey={b => b.id}
-              empty="No baskets yet. Create one, then record what you bought."
+              empty="No baskets yet. Create one with a bio, and the app finds stocks for it."
               columns={[
                 {
                   head: 'Basket',
@@ -78,7 +79,8 @@ export default function Baskets() {
                     </MuiLink>
                   ),
                 },
-                { head: 'Country', cell: b => b.country_label },
+                { head: 'Currency', cell: b => b.currency },
+                { head: 'Capital', num: true, cell: b => money(b.capital, b.currency) },
                 { head: 'Value', num: true, cell: b => money(b.value, b.currency) },
                 {
                   head: 'Growth',
@@ -95,7 +97,7 @@ export default function Baskets() {
                 { head: 'Since', num: true, cell: b => day(b.since) },
               ]}
             />
-          </Paper>
+          </Card>
         )}
       </Loaded>
       {adding && <NewBasket onClose={() => setAdding(false)} />}

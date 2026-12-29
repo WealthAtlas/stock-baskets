@@ -1,9 +1,10 @@
 """The database: HOME/baskets.db. Every change is one transaction, checked against all the basket's events before it is saved.
 
-A split is kept with the closes it belongs to, once per stock and day, and put among a basket's events when they are read:
-closes and splits always come from the same answer of Yahoo, so a split never looks like a crash.
+A price is kept as traded on its day. Once the day is over it never changes, except by the user's hand. A split that a script tells of is
+kept with the prices and put among a basket's events when these are read; one that the user recorded is an event like any other.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
@@ -12,42 +13,64 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from baskets.business.changes import Refused, check, missing_cash
+from baskets.business.changes import CENT, Refused, Short, check, missing_cash
 from baskets.business.growth import Event, Kind
+from baskets.technical.config import currencies
 
 BACKUPS = 14
-MARGIN = timedelta(days=10)  # closes from this long before the first event: that day may be a holiday
+MARGIN = timedelta(days=10)  # prices from this long before the first event: that day may be a holiday
+SAME_SPLIT = timedelta(days=7)  # a script's split this close to one recorded by hand is the same one
+VERSION = 4  # of the tables: raise it with every change to them, see _migrate
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS baskets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, country TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS goals (
-  id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, goal TEXT NOT NULL, note TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS baskets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, currency TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bios (
+  id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, bio TEXT NOT NULL, note TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, kind TEXT NOT NULL,
   amount REAL NOT NULL, symbol TEXT NOT NULL, quantity REAL NOT NULL, note TEXT NOT NULL,
-  for_buy INTEGER REFERENCES events ON DELETE CASCADE);  -- money that came in by itself, to pay for this buy
-CREATE TABLE IF NOT EXISTS stocks (
-  basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, name TEXT NOT NULL, sector TEXT NOT NULL,
-  reason TEXT NOT NULL, sell_condition TEXT NOT NULL, sell_below REAL, sell_above REAL, review_date TEXT,
+  for_buy INTEGER REFERENCES events ON DELETE CASCADE -- capital that was added with this buy, to pay for it
+);
+CREATE TABLE IF NOT EXISTS assets (
+  basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, script TEXT NOT NULL,
+  added TEXT NOT NULL,
   PRIMARY KEY (basket_id, symbol));
-CREATE TABLE IF NOT EXISTS closes (symbol TEXT, day TEXT, close REAL NOT NULL, PRIMARY KEY (symbol, day)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS splits (id INTEGER PRIMARY KEY, symbol TEXT, day TEXT, ratio REAL NOT NULL, UNIQUE (symbol, day));
-CREATE TABLE IF NOT EXISTS fetched (symbol TEXT PRIMARY KEY, since TEXT NOT NULL, at TEXT NOT NULL);
+-- basket 0 holds the indexes, each under its own symbol
+CREATE TABLE IF NOT EXISTS prices (
+  basket_id INTEGER, symbol TEXT, day TEXT, price REAL NOT NULL, final INTEGER NOT NULL, by_hand INTEGER NOT NULL,
+  PRIMARY KEY (basket_id, symbol, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS splits (
+  id INTEGER PRIMARY KEY, basket_id INTEGER, symbol TEXT, day TEXT, ratio REAL NOT NULL, UNIQUE (basket_id, symbol, day));
+CREATE TABLE IF NOT EXISTS rules (basket_id INTEGER PRIMARY KEY REFERENCES baskets, rules TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS scans (id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, scan TEXT NOT NULL);
+-- only those that the user saved
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fetches (
+  basket_id INTEGER, symbol TEXT, asked_from TEXT, at TEXT, error TEXT NOT NULL, PRIMARY KEY (basket_id, symbol));
 """
 
 
 @dataclass(frozen=True)
-class Stock:
-    """Why a stock is in a basket, and what would make the user sell it."""
+class Asset:
+    """Something a basket can hold: and where its price comes from."""
 
-    symbol: str
+    symbol: str  # the user's short code for it, unique in the basket
     name: str = ""
-    sector: str = ""
-    reason: str = ""
-    sell_condition: str = ""
-    sell_below: float | None = None
-    sell_above: float | None = None
-    review_date: date | None = None
+    kind: str = "Stock"
+    script: str = ""  # JavaScript that gives the prices; "" when they are only uploaded
+
+
+@dataclass(frozen=True)
+class Source:
+    """Prices to keep up to date: an asset's, or an index's (basket 0, no script)."""
+
+    basket_id: int
+    symbol: str
+    script: str
+    currency: str
+    needed: date  # the first day needed
+    asked_from: date | None  # the first day ever asked for
+    last: date | None  # the last past day with a price from the script
 
 
 class Store:
@@ -56,7 +79,7 @@ class Store:
         home.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.file)) as c:
             c.execute("PRAGMA journal_mode = WAL")
-            c.executescript(SCHEMA)
+        self._migrate()
 
     @contextmanager
     def _open(self, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -73,6 +96,31 @@ class Store:
                 c.execute("ROLLBACK")
                 raise
             c.execute("COMMIT")
+
+    def _migrate(self) -> None:
+        """Brings the tables of an earlier version up to date, all or nothing, after a copy that is never deleted."""
+        with closing(sqlite3.connect(self.file, timeout=10, isolation_level=None)) as c:
+            c.row_factory = sqlite3.Row
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+            if version > VERSION:
+                raise RuntimeError(f"{self.file} was written by a newer version of this app")
+            new = not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'baskets'").fetchone()
+            if version < VERSION and not new:
+                with closing(sqlite3.connect(self.home / f"before-version-{VERSION}.db")) as copy:
+                    c.backup(copy)
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    if version == 0:
+                        _to_version_1(c)
+                    _to_version_2(c)
+                    _to_version_4(c)
+                    c.execute(f"PRAGMA user_version = {VERSION}")
+                except BaseException:
+                    c.execute("ROLLBACK")
+                    raise
+                c.execute("COMMIT")
+            c.executescript(SCHEMA)
+            c.execute(f"PRAGMA user_version = {VERSION}")
 
     def backup(self) -> None:
         """One copy a day, made before the day's first change. The last BACKUPS are kept."""
@@ -99,35 +147,41 @@ class Store:
             r = c.execute(f"{_BASKET} WHERE b.id = ?", (basket_id,)).fetchone()
             return dict(r) if r else None
 
-    def create(self, name: str, country: str, goal: str, today: date) -> int:
+    def create(self, name: str, currency: str, bio: str, today: date) -> int:
         with self._open(write=True) as c:
             i = c.execute(
-                "INSERT INTO baskets (name, country) VALUES (?, ?)", (_named(name), country)
+                "INSERT INTO baskets (name, currency) VALUES (?, ?)", (_named(name), currency)
             ).lastrowid
             assert i
-            c.execute(_GOAL, (i, str(today), goal.strip(), ""))
+            c.execute(_BIO, (i, str(today), bio.strip(), ""))
             return i
 
-    def change(self, basket_id: int, name: str, goal: str, note: str, today: date) -> None:
-        """A new goal is added to the earlier ones, with why it changed."""
+    def change(self, basket_id: int, name: str, bio: str, note: str, today: date) -> None:
+        """A new bio is added to the earlier ones, with why it changed."""
         with self._open(write=True) as c:
             c.execute("UPDATE baskets SET name = ? WHERE id = ?", (_named(name), basket_id))
             now = c.execute(f"{_BASKET} WHERE b.id = ?", (basket_id,)).fetchone()
-            if now["goal"] != goal.strip():
-                c.execute(_GOAL, (basket_id, str(today), goal.strip(), note.strip()))
+            if now["bio"] != bio.strip():
+                c.execute(_BIO, (basket_id, str(today), bio.strip(), note.strip()))
 
-    def goals(self, basket_id: int) -> list[dict[str, Any]]:
+    def delete_basket(self, basket_id: int) -> None:
+        """With everything in it. Its number is never given to another one."""
+        with self._open(write=True) as c:
+            for table in ("prices", "splits", "fetches", "assets", "rules", "scans", "events", "bios"):
+                c.execute(f"DELETE FROM {table} WHERE basket_id = ?", (basket_id,))
+            c.execute("DELETE FROM baskets WHERE id = ?", (basket_id,))
+
+    def bios(self, basket_id: int) -> list[dict[str, Any]]:
         """Every version, the first one first."""
         with self._open() as c:
             return [
-                dict(r)
-                for r in c.execute("SELECT * FROM goals WHERE basket_id = ? ORDER BY id", (basket_id,))
+                dict(r) for r in c.execute("SELECT * FROM bios WHERE basket_id = ? ORDER BY id", (basket_id,))
             ]
 
     # --- events
 
     def events(self, basket_id: int) -> list[Event]:
-        """All events, with the splits of every stock from the day it was first bought. A split's id is below 0."""
+        """All events, with the splits that the scripts told of. The id of such a split is below 0."""
         with self._open() as c:
             return _events(c, basket_id)
 
@@ -140,15 +194,20 @@ class Store:
         amount: float,
         note: str,
         today: date,
-        stock: Stock | None = None,
+        add_capital: bool = False,
+        new: Asset | None = None,
     ) -> int:
-        """Saves the buy, the money that was missing for it, and `stock` when it is given."""
+        """Raises Short when the cash is not enough, unless `add_capital`: then the missing capital is added with it.
+        `new` is put into the basket with the buy, if it is not there yet."""
         with self._open(write=True) as c:
+            if new and not _has(c, basket_id, symbol):
+                _put_asset(c, basket_id, new, today)
             i = _insert(c, basket_id, Event(0, day, "buy", amount, symbol, quantity, note))
-            if stock:
-                _put_stock(c, basket_id, stock)
-            _pay(c, basket_id, i)
+            _asset(c, basket_id, symbol)
+            missing = _pay(c, basket_id, i)
             check(_events(c, basket_id), today)
+            if missing and not add_capital:
+                raise Short(missing, day)
             return i
 
     def record(
@@ -163,103 +222,338 @@ class Store:
         note: str = "",
     ) -> int:
         """Any event but a buy."""
-        if kind in ("buy", "split"):
+        if kind == "buy":
             raise ValueError(kind)
         with self._open(write=True) as c:
+            if kind == "split" and any(
+                e.kind == "split" and e.symbol == symbol and abs(e.day - day) <= SAME_SPLIT
+                for e in _events(c, basket_id)
+            ):
+                raise Refused(f"A split of {symbol} around that day is already there")
             i = _insert(c, basket_id, Event(0, day, kind, amount, symbol, quantity, note))
             check(_events(c, basket_id), today)
             return i
 
     def edit(
-        self, basket_id: int, event_id: int, day: date, quantity: float, amount: float, note: str, today: date
+        self,
+        basket_id: int,
+        event_id: int,
+        day: date,
+        quantity: float,
+        amount: float,
+        note: str,
+        today: date,
+        add_capital: bool = False,
     ) -> None:
-        """Corrects a mistake. A corrected buy brings in the money it needs now, not what it needed before."""
+        """Corrects a mistake. Capital that was added with a buy shrinks with it, and grows only with `add_capital`."""
         with self._open(write=True) as c:
             old = _one(c, basket_id, event_id)
+            had = c.execute("SELECT sum(amount) FROM events WHERE for_buy = ?", (event_id,)).fetchone()[0]
+            missing = 0.0
             c.execute(
                 "UPDATE events SET day = ?, quantity = ?, amount = ?, note = ?, for_buy = NULL WHERE id = ?",
                 (str(day), quantity, amount, note.strip(), event_id),
             )
             if old.kind == "buy":
-                _pay(c, basket_id, event_id)
+                missing = _pay(c, basket_id, event_id)
             check(_events(c, basket_id), today)
+            if missing > (had or 0) + CENT and not add_capital:
+                raise Short(missing - (had or 0), day)
 
     def delete(self, basket_id: int, event_id: int, today: date) -> None:
-        """Takes the event out, and the money that had come in by itself to pay for it."""
+        """Takes the event out, and the capital that was added with it."""
         with self._open(write=True) as c:
             _one(c, basket_id, event_id)
             c.execute("DELETE FROM events WHERE id = ?", (event_id,))
             check(_events(c, basket_id), today)
 
-    # --- stocks
+    # --- assets
 
-    def stocks(self, basket_id: int) -> dict[str, Stock]:
+    def assets(self, basket_id: int) -> dict[str, Asset]:
         with self._open() as c:
-            rows = c.execute("SELECT * FROM stocks WHERE basket_id = ?", (basket_id,)).fetchall()
+            rows = c.execute(
+                "SELECT * FROM assets WHERE basket_id = ? ORDER BY rowid", (basket_id,)
+            ).fetchall()
         out = {}
         for r in rows:
-            x = {k: r[k] for k in r.keys() if k != "basket_id"}
-            x["review_date"] = _day(x["review_date"])
-            out[r["symbol"]] = Stock(**x)
+            x = {k: r[k] for k in r.keys() if k not in ("basket_id", "added")}
+            out[r["symbol"]] = Asset(**x)
         return out
 
-    def put_stock(self, basket_id: int, stock: Stock) -> None:
+    def add_asset(self, basket_id: int, asset: Asset, today: date) -> None:
         with self._open(write=True) as c:
-            _put_stock(c, basket_id, stock)
+            if _has(c, basket_id, asset.symbol):
+                raise Refused(f"{asset.symbol} is already in this basket")
+            _put_asset(c, basket_id, asset, today)
+
+    def change_asset(self, basket_id: int, asset: Asset) -> None:
+        """A new script is asked for every day still missing. The prices already saved stay."""
+        with self._open(write=True) as c:
+            old = _asset(c, basket_id, asset.symbol)
+            c.execute("DELETE FROM assets WHERE basket_id = ? AND symbol = ?", (basket_id, asset.symbol))
+            _put_asset(c, basket_id, asset, date.fromisoformat(old["added"]))
+            if old["script"] != asset.script:
+                c.execute("DELETE FROM fetches WHERE basket_id = ? AND symbol = ?", (basket_id, asset.symbol))
+
+    def delete_asset(self, basket_id: int, symbol: str) -> None:
+        """Only one that was never bought: the changelog needs the others."""
+        with self._open(write=True) as c:
+            _asset(c, basket_id, symbol)
+            if c.execute(
+                "SELECT 1 FROM events WHERE basket_id = ? AND symbol = ?", (basket_id, symbol)
+            ).fetchone():
+                raise Refused(f"{symbol} is in the changelog, so it can't be removed. Record a sale instead")
+            for table in ("assets", "prices", "splits", "fetches"):
+                c.execute(f"DELETE FROM {table} WHERE basket_id = ? AND symbol = ?", (basket_id, symbol))
 
     # --- prices
 
-    def wanted(self) -> dict[str, date]:
-        """Every stock ever bought, and from which day its closes are needed. Without the indexes."""
-        with self._open() as c:
-            rows = c.execute("SELECT symbol, min(day) AS day FROM events WHERE kind = 'buy' GROUP BY symbol")
-            return {r["symbol"]: date.fromisoformat(r["day"]) - MARGIN for r in rows}
-
-    def first_days(self) -> dict[str, date]:
-        """By country: the day from which its index is needed."""
+    def sources(self) -> list[Source]:
+        """Every asset with a script, and the index of every currency in use."""
         with self._open() as c:
             rows = c.execute(
-                "SELECT country, min(day) AS day FROM events JOIN baskets b ON b.id = basket_id GROUP BY country"
-            )
-            return {r["country"]: date.fromisoformat(r["day"]) - MARGIN for r in rows}
+                """SELECT a.basket_id, a.symbol, a.script, b.currency,
+                     min(a.added, coalesce((SELECT min(day) FROM events e WHERE e.basket_id = a.basket_id AND e.symbol = a.symbol), a.added)) AS day
+                   FROM assets a JOIN baskets b ON b.id = a.basket_id WHERE a.script != ''
+                   UNION ALL
+                   SELECT 0, b.currency, '', b.currency, min(e.day) FROM events e JOIN baskets b ON b.id = e.basket_id GROUP BY b.currency"""
+            ).fetchall()
+            out = []
+            for r in rows:
+                key = (r["basket_id"], r["symbol"] if r["basket_id"] else _index(c, r["currency"]))
+                asked = c.execute(
+                    "SELECT asked_from FROM fetches WHERE basket_id = ? AND symbol = ?", key
+                ).fetchone()
+                last = c.execute(
+                    "SELECT max(day) FROM prices WHERE basket_id = ? AND symbol = ? AND final = 1 AND by_hand = 0",
+                    key,
+                ).fetchone()[0]
+                out.append(
+                    Source(
+                        *key,
+                        r["script"],
+                        r["currency"],
+                        date.fromisoformat(r["day"]) - MARGIN,
+                        _day(asked["asked_from"]) if asked else None,
+                        _day(last),
+                    )
+                )
+            return out
 
     def save_prices(
-        self, symbol: str, since: date, closes: Mapping[date, float], splits: Mapping[date, float]
+        self,
+        source: Source,
+        since: date,
+        prices: Mapping[date, float],
+        splits: Mapping[date, float],
+        today: date,
+        again: bool = False,
+        name: str = "",
     ) -> None:
-        """Puts one answer of Yahoo in the place of the one before: after a split, all the earlier closes are different."""
-        with self._open(write=True) as c:
-            for table in ("closes", "splits"):
-                c.execute(f"DELETE FROM {table} WHERE symbol = ?", (symbol,))
-            c.executemany(
-                "INSERT INTO closes VALUES (?, ?, ?)", [(symbol, str(d), x) for d, x in closes.items()]
-            )
-            c.executemany(
-                "INSERT INTO splits (symbol, day, ratio) VALUES (?, ?, ?)",
-                [(symbol, str(d), x) for d, x in splits.items()],
-            )
-            now = datetime.now(UTC).isoformat(timespec="seconds")
-            c.execute("INSERT OR REPLACE INTO fetched VALUES (?, ?, ?)", (symbol, str(since), now))
+        """Adds a script's answer. A saved price of a past day stays as it is, and so does one entered by hand.
 
-    def closes(self, needed: Mapping[str, date]) -> dict[str, dict[date, float]]:
-        """The saved closes of each stock. None at all when they start after the day needed: a split before them would be missed."""
+        `again`: this answer takes the place of all that scripts gave before.
+        """
+        key = (source.basket_id, source.symbol)
+        with self._open(write=True) as c:
+            if source.basket_id:  # changed or removed while the script ran: its answer is no longer wanted
+                now = c.execute(
+                    "SELECT script FROM assets WHERE basket_id = ? AND symbol = ?", key
+                ).fetchone()
+                if not now or now["script"] != source.script:
+                    return
+                c.execute(
+                    "UPDATE assets SET name = ? WHERE basket_id = ? AND symbol = ? AND name = ''",
+                    (name, *key),
+                )
+            if again:
+                c.execute("DELETE FROM prices WHERE basket_id = ? AND symbol = ? AND by_hand = 0", key)
+                c.execute("DELETE FROM splits WHERE basket_id = ? AND symbol = ?", key)
+            c.executemany(
+                """INSERT INTO prices VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT DO UPDATE SET price = excluded.price, final = excluded.final
+                   WHERE final = 0 AND by_hand = 0""",
+                [(*key, str(d), x, d < today) for d, x in prices.items()],
+            )
+            c.executemany(
+                "INSERT OR IGNORE INTO splits (basket_id, symbol, day, ratio) VALUES (?, ?, ?, ?)",
+                [(*key, str(d), x) for d, x in splits.items()],
+            )
+            asked = since if again or not source.asked_from else min(since, source.asked_from)
+            c.execute("INSERT OR REPLACE INTO fetches VALUES (?, ?, ?, ?, '')", (*key, str(asked), _now()))
+
+    def save_failure(self, source: Source, error: str) -> None:
+        """The time of the last good answer stays, so that the page can say how old the prices are."""
+        with self._open(write=True) as c:
+            c.execute(
+                "INSERT INTO fetches VALUES (?, ?, NULL, NULL, ?) ON CONFLICT DO UPDATE SET error = excluded.error",
+                (source.basket_id, source.symbol, error),
+            )
+
+    def upload(self, basket_id: int, symbol: str, prices: Mapping[date, float | None], today: date) -> None:
+        """Prices entered by the user, which win over the script's. None takes the day's price out."""
+        if any(d > today for d in prices):
+            raise Refused("A price is for a day in the future")
+        with self._open(write=True) as c:
+            _asset(c, basket_id, symbol)
+            c.executemany(
+                "DELETE FROM prices WHERE basket_id = ? AND symbol = ? AND day = ?",
+                [(basket_id, symbol, str(d)) for d in prices],
+            )
+            c.executemany(
+                "INSERT INTO prices VALUES (?, ?, ?, ?, 1, 1)",
+                [(basket_id, symbol, str(d), x) for d, x in prices.items() if x is not None],
+            )
+            if None in prices.values():  # the script is asked for that day again
+                c.execute(
+                    "UPDATE fetches SET asked_from = NULL WHERE basket_id = ? AND symbol = ?",
+                    (basket_id, symbol),
+                )
+
+    def prices(self, basket_id: int) -> dict[str, dict[date, float]]:
+        """All saved prices of a basket's assets; of the indexes, by symbol, for basket 0."""
         out: dict[str, dict[date, float]] = {}
         with self._open() as c:
-            for symbol, day in needed.items():
-                got = c.execute("SELECT since FROM fetched WHERE symbol = ?", (symbol,)).fetchone()
-                if got and got["since"] <= str(day):
-                    rows = c.execute("SELECT day, close FROM closes WHERE symbol = ?", (symbol,))
-                    out[symbol] = {date.fromisoformat(r["day"]): r["close"] for r in rows}
+            for r in c.execute("SELECT symbol, day, price FROM prices WHERE basket_id = ?", (basket_id,)):
+                out.setdefault(r["symbol"], {})[date.fromisoformat(r["day"])] = r["price"]
         return out
 
-    def fetched(self) -> dict[str, str]:
-        """When each stock's closes last came in."""
+    def fetches(self, basket_id: int) -> dict[str, dict[str, Any]]:
+        """By asset: when its script last gave prices, and what went wrong since ("" if nothing)."""
         with self._open() as c:
-            return {r["symbol"]: r["at"] for r in c.execute("SELECT symbol, at FROM fetched")}
+            rows = c.execute("SELECT symbol, at, error FROM fetches WHERE basket_id = ?", (basket_id,))
+            return {r["symbol"]: {"at": r["at"], "error": r["error"]} for r in rows}
+
+    # --- settings
+
+    def settings(self) -> dict[str, Any]:
+        """Those that the user saved: see `settings.Settings`."""
+        with self._open() as c:
+            return {r["name"]: json.loads(r["value"]) for r in c.execute("SELECT * FROM settings")}
+
+    def save_settings(self, values: Mapping[str, Any]) -> None:
+        with self._open(write=True) as c:
+            c.executemany(
+                "INSERT OR REPLACE INTO settings VALUES (?, ?)",
+                [(name, json.dumps(x)) for name, x in values.items()],
+            )
+
+    def index(self, code: str) -> str:
+        """The symbol of the index that baskets in this currency are compared with."""
+        with self._open() as c:
+            return _index(c, code)
+
+    # --- finding stocks
+
+    def rules(self, basket_id: int) -> dict[str, Any] | None:
+        """What a scan looks for: see `finder.Rules`."""
+        with self._open() as c:
+            r = c.execute("SELECT rules FROM rules WHERE basket_id = ?", (basket_id,)).fetchone()
+            return json.loads(r["rules"]) if r else None
+
+    def save_rules(self, basket_id: int, rules: dict[str, Any]) -> None:
+        with self._open(write=True) as c:
+            c.execute("INSERT OR REPLACE INTO rules VALUES (?, ?)", (basket_id, json.dumps(rules)))
+
+    def last_scan(self, basket_id: int) -> dict[str, Any] | None:
+        with self._open() as c:
+            r = c.execute(
+                "SELECT scan FROM scans WHERE basket_id = ? ORDER BY id DESC LIMIT 1", (basket_id,)
+            ).fetchone()
+            return json.loads(r["scan"]) if r else None
+
+    def save_scan(self, basket_id: int, scan: dict[str, Any], scan_id: int | None = None) -> int:
+        """All of them are kept, with every stock looked at: to see later whether the picks were better than the rest."""
+        with self._open(write=True) as c:
+            i = c.execute(
+                "INSERT OR REPLACE INTO scans VALUES (?, ?, ?)", (scan_id, basket_id, json.dumps(scan))
+            ).lastrowid
+            assert i
+            return i
 
 
-_BASKET = """SELECT b.id, b.name, b.country, g.goal FROM baskets b
-  JOIN goals g ON g.id = (SELECT max(id) FROM goals WHERE basket_id = b.id)"""
-_GOAL = "INSERT INTO goals (basket_id, day, goal, note) VALUES (?, ?, ?, ?)"
+_BASKET = """SELECT b.id, b.name, b.currency, g.bio FROM baskets b
+  JOIN bios g ON g.id = (SELECT max(id) FROM bios WHERE basket_id = b.id)"""
+_BIO = "INSERT INTO bios (basket_id, day, bio, note) VALUES (?, ?, ?, ?)"
+
+
+def _to_version_1(c: sqlite3.Connection) -> None:
+    """Country became currency, goal became bio, stocks became assets with a price script. The closes were adjusted for splits
+    and prices no longer are, so they are fetched again."""
+    c.execute("ALTER TABLE baskets RENAME COLUMN country TO currency")
+    c.execute("UPDATE baskets SET currency = CASE currency WHEN 'in' THEN 'INR' WHEN 'us' THEN 'USD' END")
+    c.execute("ALTER TABLE goals RENAME COLUMN goal TO bio")
+    c.execute("ALTER TABLE goals RENAME TO bios")
+    for table in ("closes", "splits", "fetched"):
+        c.execute(f"DROP TABLE {table}")
+    stocks = c.execute(
+        """SELECT s.*, b.currency, (SELECT min(day) FROM events e WHERE e.basket_id = s.basket_id AND e.symbol = s.symbol) AS added
+           FROM stocks s JOIN baskets b ON b.id = s.basket_id"""
+    ).fetchall()
+    c.execute("DROP TABLE stocks")
+    for statement in SCHEMA.split(";\n"):  # executescript would end the transaction
+        if "CREATE" in statement:
+            c.execute(statement)
+    for s in stocks:
+        currency = currencies()[s["currency"]]
+        asset = Asset(
+            s["symbol"],
+            s["name"],
+            script=currency.script("yahoo", s["symbol"]),
+        )
+        _put_asset(c, s["basket_id"], asset, _day(s["added"]) or currency.today())
+        _keep_plan(c, s)
+
+
+def _to_version_2(c: sqlite3.Connection) -> None:
+    """The first tables of version 1 still had the plan of each asset beside it. Later ones didn't, under the same number."""
+    if "reason" not in {r["name"] for r in c.execute("PRAGMA table_info(assets)")}:
+        return
+    for a in c.execute("SELECT * FROM assets").fetchall():
+        _keep_plan(c, a)
+    for column in ("reason", "sell_condition", "sell_below", "sell_above", "review_date"):
+        c.execute(f"ALTER TABLE assets DROP COLUMN {column}")
+
+
+def _to_version_4(c: sqlite3.Connection) -> None:
+    """The prices of an index were under its currency; now that it can be changed they are under its own symbol."""
+    for code, x in currencies().items():
+        for table in ("prices", "splits", "fetches"):
+            c.execute(
+                f"UPDATE {table} SET symbol = ? WHERE basket_id = 0 AND symbol = ?",
+                (next(iter(x.indexes)), code),
+            )
+
+
+def _keep_plan(c: sqlite3.Connection, asset: sqlite3.Row) -> None:
+    buy = c.execute(
+        "SELECT id, note FROM events WHERE basket_id = ? AND symbol = ? AND kind = 'buy' ORDER BY day, id",
+        (asset["basket_id"], asset["symbol"]),
+    ).fetchone()
+    if buy:
+        c.execute("UPDATE events SET note = ? WHERE id = ?", (_with_plan(buy["note"], asset), buy["id"]))
+
+
+def _with_plan(note: str, stock: sqlite3.Row) -> str:
+    """Earlier versions kept a plan for each stock, which nothing acted on. What the user wrote moves to why they bought it."""
+    said = [
+        ("", stock["reason"]),
+        ("Sell when: ", stock["sell_condition"]),
+        ("Sell below ", stock["sell_below"]),
+        ("Sell above ", stock["sell_above"]),
+        ("Review on ", stock["review_date"]),
+    ]
+    parts = [f"{label}{x:g}" if isinstance(x, float) else f"{label}{x}" for label, x in said if x]
+    return ". ".join(x for x in (note, *parts) if x)
+
+
+def _index(c: sqlite3.Connection, code: str) -> str:
+    r = c.execute("SELECT value FROM settings WHERE name = 'index'").fetchone()
+    chosen, known = (json.loads(r["value"]) if r else {}).get(code), currencies()[code].indexes
+    return chosen if chosen in known else next(iter(known))
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _named(name: str) -> str:
@@ -274,12 +568,7 @@ def _day(x: str | None) -> date | None:
 
 def _events(c: sqlite3.Connection, basket_id: int) -> list[Event]:
     rows = c.execute("SELECT * FROM events WHERE basket_id = ? ORDER BY id", (basket_id,)).fetchall()
-    splits = c.execute(
-        """SELECT s.* FROM splits s JOIN (SELECT symbol, min(day) AS day FROM events WHERE basket_id = ? AND kind = 'buy' GROUP BY symbol) f
-           ON f.symbol = s.symbol WHERE s.day > f.day ORDER BY s.day""",
-        (basket_id,),
-    )
-    return [
+    out = [
         Event(
             r["id"],
             date.fromisoformat(r["day"]),
@@ -290,11 +579,17 @@ def _events(c: sqlite3.Connection, basket_id: int) -> list[Event]:
             r["note"],
         )
         for r in rows
-    ] + [Event(-s["id"], date.fromisoformat(s["day"]), "split", 0, s["symbol"], s["ratio"]) for s in splits]
+    ]
+    by_hand = [e for e in out if e.kind == "split"]
+    for s in c.execute("SELECT * FROM splits WHERE basket_id = ? ORDER BY day", (basket_id,)):
+        day = date.fromisoformat(s["day"])
+        if not any(e.symbol == s["symbol"] and abs(e.day - day) <= SAME_SPLIT for e in by_hand):
+            out.append(Event(-s["id"], day, "split", 0, s["symbol"], s["ratio"]))
+    return out
 
 
 def _one(c: sqlite3.Connection, basket_id: int, event_id: int) -> Event:
-    found = next((e for e in _events(c, basket_id) if e.id == event_id and e.kind != "split"), None)
+    found = next((e for e in _events(c, basket_id) if e.id == event_id and e.id > 0), None)
     if not found:
         raise Refused("There is no such entry to change")
     return found
@@ -310,8 +605,8 @@ def _insert(c: sqlite3.Connection, basket_id: int, e: Event, for_buy: int | None
     return i
 
 
-def _pay(c: sqlite3.Connection, basket_id: int, buy_id: int) -> None:
-    """The money that comes in by itself for this buy, in the place of what came in for it before."""
+def _pay(c: sqlite3.Connection, basket_id: int, buy_id: int) -> float:
+    """Adds the capital that this buy lacks, in the place of what was added with it before. Returns how much."""
     c.execute("DELETE FROM events WHERE for_buy = ?", (buy_id,))
     buy = _one(c, basket_id, buy_id)
     if missing := missing_cash(_events(c, basket_id), buy):
@@ -321,21 +616,34 @@ def _pay(c: sqlite3.Connection, basket_id: int, buy_id: int) -> None:
             replace(buy, kind="money_in", amount=missing, symbol="", quantity=0, note=""),
             buy_id,
         )
+    return missing
 
 
-def _put_stock(c: sqlite3.Connection, basket_id: int, s: Stock) -> None:
-    review = str(s.review_date) if s.review_date else None
+def _has(c: sqlite3.Connection, basket_id: int, symbol: str) -> bool:
+    key = (basket_id, symbol)
+    return bool(c.execute("SELECT 1 FROM assets WHERE basket_id = ? AND symbol = ?", key).fetchone())
+
+
+def _asset(c: sqlite3.Connection, basket_id: int, symbol: str) -> sqlite3.Row:
+    found = c.execute(
+        "SELECT * FROM assets WHERE basket_id = ? AND symbol = ?", (basket_id, symbol)
+    ).fetchone()
+    if not found:
+        raise Refused(f"{symbol or 'The asset'} is not in this basket. Add it first")
+    return found
+
+
+def _put_asset(c: sqlite3.Connection, basket_id: int, a: Asset, added: date) -> None:
+    if not a.symbol:
+        raise Refused("The asset needs a symbol")
     c.execute(
-        "INSERT OR REPLACE INTO stocks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO assets VALUES (?, ?, ?, ?, ?, ?)",
         (
             basket_id,
-            s.symbol,
-            s.name,
-            s.sector,
-            s.reason.strip(),
-            s.sell_condition.strip(),
-            s.sell_below,
-            s.sell_above,
-            review,
+            a.symbol,
+            a.name.strip(),
+            a.kind.strip() or "Other",
+            a.script.strip(),
+            str(added),
         ),
     )

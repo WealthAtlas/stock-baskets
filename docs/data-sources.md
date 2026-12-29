@@ -4,11 +4,14 @@ All free, no key. Checked from this Mac on 29 December 2026 by calling them. Onl
 
 | Need | Source | Seen |
 |---|---|---|
-| Prices, India and US | Yahoo Finance through the Python library `yfinance`. India: symbol + `.NS` | 2 years of daily closes for 39 of 40 random Nifty 500 stocks, in 8 seconds. AAPL: 10 years |
+| Prices, all three markets | Yahoo `https://query1.finance.yahoo.com/v8/finance/chart/<symbol>`, from a price script. India `.NS`, London `.L` | RELIANCE, TCS, AAPL, BRK-B, VOD, SHEL, REL, 0.2 seconds each. Splits in the same answer |
+| Screener, all three markets | `yfinance.screen` | Filters on 13 figures. 3,655 stocks on NSE. 250 stocks with figures and 2 years of prices in about 17 seconds |
+| Every stock with its name | `yfinance.screen` without filters, 250 a page | NSE 3,655 in 5 seconds, London 3,364 in 4, US 7,267 in 9 |
+| Industry as a filter | `yfinance.screen` | Auto parts and car makers on NSE: 121 |
 | P/E, price to book, debt to equity, return on equity, growth, sector | `yfinance`, `Ticker.info` | The same 40 stocks, 4 at a time, 8 seconds, no refusals. Price 39, P/E 37, debt to equity 36, return on equity 38, profit growth 38, sales growth 39 |
 | Accounts | `yfinance` | RELIANCE, TATAELXSI, AAPL: 4-5 years yearly, 5-6 quarters |
 | Results dates | `yfinance`, `Ticker.calendar` | Same three stocks. Marked as estimates |
-| Index | Yahoo `^CRSLDX` (Nifty 500), `^GSPC` (S&P 500) | Both answer |
+| Index | Yahoo `^CRSLDX` (Nifty 500), `^GSPC` (S&P 500), `^FTAS` (FTSE All-Share) | All answer |
 | List of Indian stocks | NSE `https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv` | Name, industry, symbol |
 | All Indian prices of one day | NSE `https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_DDMMYYYY.csv` | 24 Dec 2026 and 24 Dec 2020 |
 | The same, older | NSE `https://nsearchives.nseindia.com/content/historical/EQUITIES/2017/DEC/cm22DEC2017bhav.csv.zip` | That one day |
@@ -18,8 +21,14 @@ All free, no key. Checked from this Mac on 29 December 2026 by calling them. Onl
 
 ## Watch out for
 
-- **Yahoo is not an official API** and `yfinance` can break without notice. Keep it behind one adapter. Its P/E address refuses a plain request (401); the library handles that.
-- **Closes:** ask for them unadjusted for dividends (`auto_adjust=False`), or past values come out too low. They are still adjusted for splits: see "Growth" in `architecture.md`. Both confirmed on 29 December 2026: NVDA's 10-for-1 (10 June 2024) and RELIANCE's 2-for-1 (28 October 2024) are in the closes before them, and MSFT's dividend of 15 August 2024 is not. `Ticker.history` gives closes and splits in one answer.
+- **Yahoo is not an official API** and `yfinance` can break without notice. Prices depend on it only through a template that the user can replace; the screener is behind one adapter. Its P/E address refuses a plain request (401); the library handles that.
+- **Yahoo's closes are divided by every later split**, but not by dividends. Confirmed on 29 December 2026: NVDA's 10-for-1 (10 June 2024) and RELIANCE's 2-for-1 (28 October 2024).
+  The template multiplies them back, so it must ask up to today to see every split.
+- **Accounts in another currency than the price** (Shell, some Indian IT): Yahoo divides one by the other without converting, so price to book, EV to EBITDA and cash yield are left out for them.
+- **London is quoted in pence** (`GBp`). London also lists foreign shares in other currencies (such as `0R2V.L`): the screener leaves them out.
+- **NSE's daily file on a holiday** can be the one of the day before (25 December 2026 was): go by the date in it. It doesn't tell of splits.
+- **The screener's percentages are in percent**, `Ticker.info` mixes fractions and percent; `yahoo.py` turns all into percent. Growth is of 12 months in the first, of a quarter in the second.
+- **Refused from this Mac:** Stooq (403) and Nasdaq's own API. Alpha Vantage needs a free key and was not tried with one.
 - **One of the 40 (BAGMANE) was not found.** Not looked into. A stock without data must be shown as such.
 - **500 stocks at the speed seen would take about 2 minutes.** Not tried; Yahoo may slow or refuse that many.
 - **P/E rules can't be tested properly on Indian history with this:** 4-5 years of accounts, as they read today and not as first published. Price rules can.

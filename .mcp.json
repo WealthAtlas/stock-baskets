@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "baskets": {
+      "command": "uv",
+      "args": ["run", "baskets", "mcp"]
+    }
+  }
+}

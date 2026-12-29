@@ -1,0 +1,22 @@
+label: Indian rupee
+market: India, NSE
+timezone: Asia/Kolkata
+suffix: .NS
+indexes:  # to choose from on the Settings page; the first is used until then
+  "^CRSLDX": Nifty 500
+  "^NSEI": Nifty 50
+  "^NSMIDCP": Nifty Next 50
+  "^CNX100": Nifty 100
+  "^CNX200": Nifty 200
+  "NIFTYMIDCAP150.NS": Nifty Midcap 150
+  "NIFTYSMLCAP250.NS": Nifty Smallcap 250
+  "^CNXAUTO": Nifty Auto
+  "^NSEBANK": Nifty Bank
+  "^CNXENERGY": Nifty Energy
+  "^CNXFMCG": Nifty FMCG
+  "^CNXINFRA": Nifty Infrastructure
+  "^CNXIT": Nifty IT
+  "^CNXMETAL": Nifty Metal
+  "^CNXPHARMA": Nifty Pharma
+screener: { region: in, exchanges: [NSI] }
+min_turnover: 50000000  # money traded in a stock on a usual day; less is too hard to sell

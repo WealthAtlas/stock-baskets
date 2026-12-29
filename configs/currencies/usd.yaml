@@ -1,0 +1,13 @@
+label: US dollar
+market: US
+timezone: America/New_York
+suffix: ""
+indexes:  # to choose from on the Settings page; the first is used until then
+  "^GSPC": S&P 500
+  "^NDX": Nasdaq 100
+  "^IXIC": Nasdaq Composite
+  "^DJI": Dow Jones Industrial Average
+  "^MID": S&P MidCap 400
+  "^RUT": Russell 2000
+screener: { region: us, exchanges: [NMS, NGM, NCM, NYQ, ASE] }
+min_turnover: 5000000  # money traded in a stock on a usual day; less is too hard to sell

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Template: ops/launchd/install.sh fills in __REPO__, __UV__, __HOME__ and __LOGS__. -->
+<!-- Template: ops/launchd/install.sh fills in __REPO__, __UV__, __NODE__, __HOME__ and __LOGS__. -->
 <!-- The pages and the background job on 127.0.0.1:8770. Starts at login, restarted if it exits. -->
 <plist version="1.0">
 <dict>
@@ -23,6 +23,8 @@
     <string>1</string>
     <key>BASKETS_HOME</key>
     <string>__HOME__</string>
+    <key>BASKETS_NODE</key>
+    <string>__NODE__</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>

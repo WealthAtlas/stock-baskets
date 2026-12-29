@@ -1,0 +1,303 @@
+"""Claude's tools over MCP (`baskets mcp`, started by .mcp.json). Each one is a call to the running app, which checks everything and works
+out every figure: there are no rules here. What Claude does with them is in .claude/skills/."""
+
+import os
+from collections import Counter
+from typing import Any, Literal
+from urllib.parse import quote
+
+import httpx
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+APP = os.environ.get("BASKETS_URL", "http://127.0.0.1:8770")
+AGENT = "baskets-mcp"  # so that the logs tell Claude from the pages
+READS = ToolAnnotations(read_only_hint=True)
+CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+
+server = MCPServer(
+    "baskets",
+    instructions="The user's baskets of stocks. Figures are worked out by the app: quote them, never work one out. null is unknown, never 0. "
+    "Percentages are in percent. No tool places an order: a trade is recorded after the user made it at the broker.",
+)
+
+
+def call(method: str, path: str, body: dict[str, Any] | None = None, **params: Any) -> Any:
+    try:
+        r = httpx.request(
+            method,
+            f"{APP}/api{path}",
+            json=body,
+            params=params,
+            headers={"X-Baskets": "1", "User-Agent": AGENT},
+            timeout=180,
+        )
+    except httpx.ConnectError:
+        raise ToolError(
+            "The Stock Baskets app is not running. The user starts it with ops/launchd/install.sh, or `uv run baskets serve`"
+        ) from None
+    except httpx.TimeoutException:
+        raise ToolError(
+            "The app did not answer in time. A change may have been saved: read the basket before trying again"
+        ) from None
+    if r.is_success:
+        return r.json()
+    try:
+        said = r.json()
+    except ValueError:
+        said = {}
+    detail = said.get("detail", f"The app answered {r.status_code}")
+    if "missing" in said:
+        detail += f". Missing: {said['missing']}. Nothing is saved. Ask the user whether to add it as capital, then use add_capital"
+    raise ToolError(str(detail))
+
+
+def asset_path(basket_id: int, symbol: str) -> str:
+    return f"/baskets/{basket_id}/assets/{quote(symbol, safe='')}"
+
+
+# --- reading
+
+
+@server.tool(annotations=READS)
+def list_baskets() -> dict[str, Any]:
+    """Every basket: bio, value, capital put in, cash free to invest, growth, and its index over the same time."""
+    return {"baskets": call("GET", "/baskets")}
+
+
+@server.tool(annotations=READS)
+def get_basket(basket_id: int, with_chart: bool = False) -> dict[str, Any]:
+    """One basket in full: assets held with cost, value, growth and share; `others` (added but not held); what each asset
+    contributed (`gain` in money, `points` of the basket's growth in percent; they add up to it); price problems; the changelog."""
+    b = call("GET", f"/baskets/{basket_id}")
+    if not with_chart:
+        b.pop("chart")
+    for a in b["assets"] + b["others"]:
+        a.pop("script")
+    return dict(b)
+
+
+@server.tool(annotations=READS)
+def get_prices(basket_id: int, symbol: str) -> dict[str, Any]:
+    """Every saved daily price of an asset, the newest first, and its price script."""
+    b = call("GET", f"/baskets/{basket_id}")
+    script = next((a["script"] for a in b["assets"] + b["others"] if a["symbol"] == symbol), None)
+    return {"script": script, "prices": call("GET", f"{asset_path(basket_id, symbol)}/prices")}
+
+
+# --- finding stocks
+
+
+@server.tool(annotations=READS)
+def get_scan(basket_id: int, others: int = 15) -> dict[str, Any]:
+    """The basket's rules (filters, sectors, how many stocks, the most in one), the fields a filter can use, how far a running scan is, and the last
+    scan: the app's picks with scores (0 to 100 against comparable stocks), amount and quantity for the cash then, and Claude's check; the best
+    `others` with why each was not picked; and how many were left out for each reason."""
+    f = call("GET", f"/baskets/{basket_id}/find")
+    if s := f["scan"]:
+        stocks = s.pop("stocks")
+        rest = [x for x in stocks if not x["picked"]]
+        s["picks"] = [x for x in stocks if x["picked"]]
+        s["others"] = [
+            {k: x[k] for k in ("symbol", "name", "sector", "score", "scores", "why_not")}
+            for x in rest[:others]
+        ]
+        s["why_not"] = dict(Counter(x["why_not"].split(":")[0] for x in rest))
+    return dict(f)
+
+
+@server.tool(annotations=CHANGES)
+def set_rules(
+    basket_id: int,
+    stocks: int,
+    max_share: float,
+    filters: list[dict[str, Any]] | None = None,
+    sectors: list[str] | None = None,
+    industries: list[str] | None = None,
+) -> dict[str, Any]:
+    """Saves what a scan looks for. `stocks` is how many the basket should hold, `max_share` the most in one of them, in % of the basket.
+    Without filters, sectors and industries, each scan gets them from the bio and what is held: the usual way. With them, they are used as given until
+    this is called without. A filter is {"field": "pe", "min": 5, "max": 25}, with min, max or both; fields, units, sectors and industries are in
+    get_scan. A stock in one of the sectors or one of the industries passes."""
+    own = any(x is not None for x in (filters, sectors, industries))
+    body = {
+        "from_bio": not own,
+        "filters": filters or [],
+        "sectors": sectors or [],
+        "industries": industries or [],
+        "stocks": stocks,
+        "max_share": max_share,
+    }
+    return dict(call("POST", f"/baskets/{basket_id}/find/rules", body))
+
+
+@server.tool(annotations=CHANGES)
+def start_scan(basket_id: int) -> dict[str, Any]:
+    """Turns the bio and what is held into filters, screens the market, takes out what the bio doesn't ask for, scores, picks and checks the picks. It
+    runs in the app for some minutes: read it with get_scan."""
+    return dict(call("POST", f"/baskets/{basket_id}/find/scan"))
+
+
+@server.tool(annotations=CHANGES)
+def add_pick(basket_id: int, symbol: str) -> dict[str, Any]:
+    """Adds a stock of the last scan to the basket with its price script, by the scan's symbol. It buys nothing."""
+    return dict(call("POST", f"/baskets/{basket_id}/find/add/{quote(symbol, safe='')}"))
+
+
+@server.tool(annotations=READS)
+def find_stock(currency: str, name: str) -> dict[str, Any]:
+    """Stocks of the currency's market by a part of the name or symbol: the symbol to use everywhere else."""
+    return {"stocks": call("GET", "/stocks", currency=currency, q=name)}
+
+
+@server.tool(annotations=READS)
+def get_figures(currency: str, symbol: str) -> dict[str, Any]:
+    """Price, valuation, debt, profitability, growth and the next results date of one stock, by its symbol on the exchange."""
+    return dict(call("GET", "/figures", currency=currency, symbol=symbol))
+
+
+# --- changing
+
+
+@server.tool(annotations=CHANGES)
+def create_basket(name: str, currency: str, bio: str) -> dict[str, Any]:
+    """The bio says in plain words what the basket is after, how long to hold and what to avoid. The currency can't be changed later."""
+    return dict(call("POST", "/baskets", {"name": name, "currency": currency, "bio": bio}))
+
+
+@server.tool(annotations=CHANGES)
+def edit_basket(basket_id: int, name: str, bio: str, why: str) -> dict[str, Any]:
+    """Replaces name and bio. The earlier bio stays in the changelog, with why it changed."""
+    return dict(call("POST", f"/baskets/{basket_id}", {"name": name, "bio": bio, "note": why}))
+
+
+@server.tool(annotations=READS)
+def price_scripts(currency: str, symbol: str) -> dict[str, Any]:
+    """Price scripts to start from, with this exchange symbol filled in. A script is JavaScript that sets
+    `exports.getPrices = async (from, to) => ({ prices: {'2026-12-29': 12.5}, splits: {'2026-06-01': 2}, currency, name })`, prices as traded that
+    day and in the basket's currency, or `exports.getValue = async () => 12.5` for today's price only."""
+    return {"scripts": call("GET", "/templates", currency=currency, symbol=symbol)}
+
+
+@server.tool(annotations=CHANGES)  # it saves nothing, but it runs code
+def try_script(currency: str, script: str) -> dict[str, Any]:
+    """Runs a price script for the last 10 days and saves nothing."""
+    return dict(call("POST", "/scripts/try", {"currency": currency, "script": script}))
+
+
+@server.tool(annotations=CHANGES)
+def add_asset(
+    basket_id: int,
+    symbol: str,
+    name: str = "",
+    script: str | None = None,
+) -> dict[str, Any]:
+    """Adds a stock without buying it, by its symbol from find_stock, and fetches its prices from Yahoo. Give a script only when Yahoo's prices are
+    not right; an empty one means that the prices are uploaded. A buy adds its stock by itself."""
+    body = {"symbol": symbol, "name": name, "script": script}
+    return dict(call("POST", f"/baskets/{basket_id}/assets", body))
+
+
+@server.tool(annotations=CHANGES)
+def edit_asset(basket_id: int, symbol: str, changes: dict[str, Any]) -> dict[str, Any]:
+    """Changes only the given ones of: name, script."""
+    fields = ("name", "script")
+    if unknown := set(changes) - set(fields):
+        raise ToolError(f"Can't change {', '.join(sorted(unknown))}. There are: {', '.join(fields)}")
+    b = call("GET", f"/baskets/{basket_id}")
+    now = next((a for a in b["assets"] + b["others"] if a["symbol"] == symbol), None)
+    if not now:
+        raise ToolError(f"{symbol} is not in this basket")
+    return dict(call("POST", asset_path(basket_id, symbol), {**{k: now[k] for k in fields}, **changes}))
+
+
+@server.tool(annotations=CHANGES)
+def remove_asset(basket_id: int, symbol: str) -> dict[str, Any]:
+    """Only one that was never bought."""
+    return dict(call("DELETE", asset_path(basket_id, symbol)))
+
+
+@server.tool(annotations=CHANGES)
+def upload_prices(basket_id: int, symbol: str, lines: str) -> dict[str, Any]:
+    """Saves prices from the user, a line per day: `2026-12-29, 1234.50`. They win over the script's. A day with no price after the comma is
+    taken out. Only prices that the user gave or a source showed, never an estimate."""
+    return dict(call("POST", f"{asset_path(basket_id, symbol)}/prices", {"text": lines}))
+
+
+@server.tool(annotations=CHANGES)
+def fetch_prices_again(basket_id: int, symbol: str) -> dict[str, Any]:
+    """Replaces every price that the script ever gave, for when the script was wrong. Uploaded prices stay."""
+    return dict(call("POST", f"{asset_path(basket_id, symbol)}/fetch-again"))
+
+
+@server.tool(annotations=CHANGES)
+def record_trade(
+    basket_id: int,
+    kind: Literal["buy", "sell"],
+    day: str,
+    symbol: str,
+    quantity: float,
+    price: float,
+    why: str,
+    fees: float = 0,
+    add_capital: bool = False,
+) -> dict[str, Any]:
+    """Records a trade that the user has already made at the broker. `why` is what a later review checks the asset against. A buy is paid from the basket's cash. When that is not enough it is refused
+    with the missing amount; `add_capital` adds that much capital too, only after the user agreed."""
+    body = {
+        "kind": kind,
+        "day": day,
+        "symbol": symbol,
+        "quantity": quantity,
+        "price": price,
+        "fees": fees,
+        "note": why,
+        "add_capital": add_capital,
+    }
+    return dict(call("POST", f"/baskets/{basket_id}/trades", body))
+
+
+@server.tool(annotations=CHANGES)
+def record_money(
+    basket_id: int,
+    kind: Literal["capital_added", "capital_taken_out", "dividend", "split"],
+    day: str,
+    amount: float = 0,
+    symbol: str = "",
+    ratio: float = 0,
+    why: str = "",
+) -> dict[str, Any]:
+    """Capital in or out, a dividend (with symbol), or a split that the script missed (symbol and ratio: 2 when 1 share became 2)."""
+    names = {"capital_added": "money_in", "capital_taken_out": "money_out"}
+    body = {
+        "kind": names.get(kind, kind),
+        "day": day,
+        "amount": amount,
+        "symbol": symbol,
+        "ratio": ratio,
+        "note": why,
+    }
+    return dict(call("POST", f"/baskets/{basket_id}/money", body))
+
+
+@server.tool(annotations=CHANGES)
+def correct_entry(
+    basket_id: int,
+    entry_id: int,
+    day: str,
+    amount: float,
+    quantity: float = 0,
+    why: str = "",
+    add_capital: bool = False,
+) -> dict[str, Any]:
+    """Corrects a mistake in the changelog. Give every value, also those that stay. `amount` is the total with fees; for a split `quantity` is
+    the ratio."""
+    body = {"day": day, "amount": amount, "quantity": quantity, "note": why, "add_capital": add_capital}
+    return dict(call("POST", f"/baskets/{basket_id}/events/{entry_id}", body))
+
+
+@server.tool(annotations=CHANGES)
+def delete_entry(basket_id: int, entry_id: int) -> dict[str, Any]:
+    """Only for what never happened. A sale is recorded as a sale, not by deleting the buy."""
+    return dict(call("DELETE", f"/baskets/{basket_id}/events/{entry_id}"))

@@ -1,6 +1,6 @@
 # Product
 
-Agreed with the user on 29 December 2026, except what is marked **(proposed)**: Claude's call, open to change.
+Agreed with the user on 29 December 2026 and changed by them the same day (currency instead of country, bio, capital, generic assets with price scripts), except what is marked **(proposed)**: Claude's call, open to change.
 
 ## Why
 
@@ -23,27 +23,32 @@ is almost always on, but can be offline for 20-30 minutes.
 | Part | What it is |
 |---|---|
 | Name | "Export manufacturers" |
-| Country | India or US. It sets the exchange and the index to compare with |
-| Currency | Follows from the country (INR, USD) **(proposed: not a separate choice)** |
-| Goal | Plain words: what it is after, how long to hold, what to avoid. This replaces a fixed "theme" **(proposed)** |
-| Stocks | Quantity, cost, value, growth, share of the basket |
-| Growth | Of the basket and each stock, next to the country's index over the same time |
-| Changelog | Every buy, sell, change of goal, and why |
+| Currency | INR, USD or GBP. It also sets the market to search and the index to compare with, so there is no country |
+| Bio | Plain words: what it is after, how long to hold, what to avoid. This replaces a fixed "theme" |
+| Capital | Money the user adds and takes out. Buys are paid from it; sales and dividends go back to it, to invest again or take out |
+| Stocks | Chosen by name from the market's list. Quantity, cost, value, growth, share of the basket |
+| Growth | Of the basket, next to its index over the same time; of each asset; and how much each asset, sold ones too, contributed to it |
+| Changelog | Every buy, sell, change of bio, and why |
 
-Example of a goal: *"Mid-size Indian manufacturers winning export orders. Hold 2 to 6 months. No company with more debt than equity."*
-A theme is only a label. A goal is something Claude can follow, turn into screener filters, and check each stock against later.
+Example of a bio: *"Mid-size Indian manufacturers winning export orders. Hold 2 to 6 months. No company with more debt than equity."*
+A theme is only a label. A bio is something Claude can follow, turn into screener filters, and check each stock against later.
 Editing it adds to the changelog and never rewrites the past.
 
-**Each stock** gets three things when it is bought **(proposed)**: the reason to own it, what would make you sell (a price, an event, or both), and a review date.
-Alerts check against these.
+**Why each trade was made** is written with the trade and stays in the changelog. A review checks the asset against it. There are no separate fields for a sell price
+or a review date until alerts act on them: the app asks only for what it uses.
 
 ## What the app does
 
-1. **Baskets**: create them, record buys and sells made at the broker, see growth and the changelog.
+1. **Baskets**: create them, add capital and assets, record buys and sells made at the broker, see growth and the changelog.
 2. **Watching**: check prices, news, results dates and holding time in the background, and send an alert to the phone when it is time to look at a sale or a purchase.
-3. **Finding**: a screener on P/E, debt, profit growth, price trend and so on, then Claude researches the shortlist against the basket's goal and proposes
-   buy, sell or hold, with reasons. The user decides.
+3. **Finding**: one click. Claude reads the bio and what is held, sets the screener's filters and takes out companies that are something else. The app
+   scores the rest, picks and works out the amounts; Claude checks the news on each pick. The user decides, buys, and records the buy from the pick. From Claude Code the same results can be read and discussed, with skills and MCP tools.
 4. **Timing**: when to buy, from more advanced logic, news and seasons. Shown as information until it passes a test on past data.
+
+## Prices
+
+- Each stock has a JavaScript price script, as in Wealth Atlas, so the app depends on no single source. It is Yahoo's until the user changes it. The user can also upload prices.
+- A price of a past day never changes: it is saved, and only missing days are asked for.
 
 ## The link with Wealth Atlas
 
@@ -54,7 +59,7 @@ another changes neither, so growth isn't distorted by money going in or out. Wea
 
 ## Success, and what would be a failure
 
-- **Success:** the baskets together beat simply buying the country's index, after costs. The app shows this plainly, whichever way it goes.
+- **Success:** each basket beats simply buying its index, after costs. Baskets are judged one by one, never as a total. The app shows this plainly, whichever way it goes.
 - **Failure:** so many alerts that they get ignored; a wrong growth figure; a sell signal nobody saw; more time spent on the app than on the investing.
 
 ## Not building

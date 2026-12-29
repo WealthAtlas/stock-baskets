@@ -1,6 +1,6 @@
 - The repo is `stock-baskets`. Its gate goes on a `CHECK` line: `CHECK stock-baskets: pnpm --dir web install --frozen-lockfile && uv run python ops/check.py`. When `web/` changes, add `&& pnpm --dir web build`.
 - Say for each change which part it is in (business, Claude's questions, technical, UI: the table in `docs/architecture.md`), and list the files.
-- What `docs/architecture.md` says to copy from `../intraday-trading` is copied and trimmed, never imported. Name the file to copy from.
+- Patterns from `../intraday-trading` and `../wealth-atlas` are copied and trimmed, never imported. Name the file to copy from.
 - Figures are worked out in Python and from the events, never stored, never in TypeScript, never by Claude. Code that works out a figure or decides on an alert goes on the `MONEY` list in `ops/check.py`.
 - A change to the database must open the owner's existing `baskets.db` without losing a row. Say how, and name the test.
 - A new data source is only a free one. Call it first, and write what you saw, with the date, in `docs/data-sources.md`.

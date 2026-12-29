@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { money, pct, type BasketEvent } from '../api';
-import { atlasLine, told } from './Basket';
+import { money, pct, points, type BasketEvent } from '../api';
+import { atlasLine, told } from './Changelog';
 
 const event: BasketEvent = {
   type: 'event',
@@ -11,6 +11,7 @@ const event: BasketEvent = {
   symbol: '',
   quantity: 0,
   note: '',
+  by_script: false,
   units: -12.4,
   final: true,
 };
@@ -39,4 +40,5 @@ describe('the line for Wealth Atlas', () => {
 it('shows unknown as a dash, never as 0', () => {
   expect([money(null, 'USD'), pct(null)]).toEqual(['—', '—']);
   expect([pct(-3), pct(0.01)]).toEqual(['−3.0%', '0.0%']);
+  expect([points(null), points(2.34)]).toEqual(['—', '+2.3']);
 });

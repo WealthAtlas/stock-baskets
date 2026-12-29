@@ -3,8 +3,8 @@
 A basket has units, like a fund. Money in buys units and money out sells them at the unit price of that day; trades and
 dividends leave the number of units alone. So the unit price shows how the stocks did, whatever money came and went.
 
-Yahoo's closes are already divided by every later split, but a quantity is what was held at the time. So the value on a day is
-quantity x the split ratios after that day x close.
+Prices are as traded on their day and never change afterwards, so the value on a day is the quantity held x the price of that day.
+Only a price from before a split, used on or after the day of the split, is divided by its ratio.
 """
 
 from bisect import bisect_right
@@ -14,7 +14,7 @@ from datetime import date
 from typing import Literal
 
 Kind = Literal["money_in", "money_out", "buy", "sell", "dividend", "split"]
-Closes = Mapping[str, Mapping[date, float]]  # symbol -> day -> close, adjusted for splits, not for dividends
+Closes = Mapping[str, Mapping[date, float]]  # symbol -> day -> price as traded, adjusted for nothing
 
 START = 100.0  # the first unit price
 TINY = 1e-6  # less than this is a rounding rest: no shares, no money, no units
@@ -51,6 +51,25 @@ class Position:
     value: float | None
     growth: float | None  # 0.1 is +10%
     price_day: date | None  # the day of the close behind `value`
+
+
+@dataclass(frozen=True)
+class Part:
+    """What one asset, held or sold, did for the basket. The gains add up to value less capital, the points to the growth."""
+
+    symbol: str
+    gain: float | None  # value now + sold for + dividends - paid
+    points: float | None  # of the unit price: the basket grew by this many of its first 100
+
+
+@dataclass(frozen=True)
+class Held:
+    """One asset at the end of a day."""
+
+    day: date
+    price: float  # in today's shares: divided by every split since, so that a split is not a fall
+    cost: float | None
+    value: float | None
 
 
 def in_order(events: Sequence[Event]) -> list[Event]:
@@ -90,7 +109,7 @@ class Book:
 
 
 class _Prices:
-    """Looks up closes, and the splits still to come, for one basket."""
+    """Looks up prices for one basket."""
 
     def __init__(self, events: Sequence[Event], closes: Closes) -> None:
         self.closes = closes
@@ -108,8 +127,8 @@ class _Prices:
         if at is None:
             return None
         for s in self.splits:
-            if s.symbol == symbol and s.day > day:
-                quantity *= s.quantity
+            if s.symbol == symbol and at < s.day <= day:  # the price is from before the split
+                quantity /= s.quantity
         return quantity * self.closes[symbol][at]
 
     def value(self, book: Book, day: date) -> float | None:
@@ -129,6 +148,9 @@ class _Fund:
         self.prices, self.book = prices, Book()
         self.units: float | None = 0
         self.last_price = START  # the last known unit price: what new money pays when there are no units
+        # by asset: its worth when last looked at, plus what was bought since, less what came out. None is unknown
+        self.base: dict[str, float | None] = {}
+        self.points: dict[str, float | None] = {}
 
     def unit_price(self, day: date) -> tuple[float | None, float | None]:
         """The value and the unit price at the close of `day`."""
@@ -139,10 +161,30 @@ class _Fund:
             self.last_price = value / self.units
         return value, self.last_price
 
+    def share_out(self, day: date) -> None:
+        """Gives each asset its part of the move in the unit price since the last time. Exact while the units stay the same,
+        so it is done before they change."""
+        for symbol, base in self.base.items():
+            quantity = self.book.held.get(symbol)
+            worth = self.prices.worth(symbol, quantity, day) if quantity else 0
+            points = self.points[symbol]
+            if points is None or worth is None or base is None or self.units is None:
+                self.points[symbol] = None
+            elif self.units:
+                self.points[symbol] = points + (worth - base) / self.units
+            self.base[symbol] = worth
+
+    def _flow(self, symbol: str, amount: float) -> None:
+        """Money into an asset, or out of it (below 0)."""
+        base = self.base.setdefault(symbol, 0)
+        self.points.setdefault(symbol, 0)
+        self.base[symbol] = None if base is None else base + amount
+
     def add(self, e: Event) -> float | None:
         """Takes the event in. Returns the units it bought, or sold (below 0); None if unknown."""
         moved: float | None = 0
         if e.kind in ("money_in", "money_out"):
+            self.share_out(e.day)
             _, price = self.unit_price(e.day)
             if price is None:
                 moved = None
@@ -151,6 +193,8 @@ class _Fund:
         elif e.kind == "dividend" and self.units == 0:
             # paid out after everything was withdrawn: it is money coming in, or it would belong to nobody
             moved = e.amount / self.last_price
+        elif e.kind != "split":
+            self._flow(e.symbol, e.amount if e.kind == "buy" else -e.amount)
         self.book.add(e)
         if self.units is None or moved is None:
             self.units = None
@@ -198,6 +242,43 @@ def positions(events: Sequence[Event], closes: Closes, today: date) -> list[Posi
         cost, value = book.cost[symbol], prices.worth(symbol, quantity, today)
         growth = None if value is None else value / cost - 1
         out.append(Position(symbol, quantity, cost, value, growth, prices.last(symbol, today)))
+    return out
+
+
+def holding(events: Sequence[Event], closes: Closes, symbol: str, today: date) -> list[Held]:
+    """One asset on each day it has a price, and today. Cost and value are None while nothing is held."""
+    book, prices, left, out = Book(), _Prices(events, closes), in_order(events), []
+    known = {d for d in closes.get(symbol, {}) if d <= today}
+    for day in sorted(known | {today}) if known else []:
+        while left and left[0].day <= day:
+            book.add(left.pop(0))
+        at = prices.last(symbol, day)
+        assert at
+        price = closes[symbol][at]
+        for s in prices.splits:
+            if s.symbol == symbol and at < s.day <= today:
+                price /= s.quantity
+        quantity = book.held.get(symbol)
+        value = prices.worth(symbol, quantity, day) if quantity else None
+        out.append(Held(day, price, book.cost.get(symbol), value))
+    return out
+
+
+def parts(events: Sequence[Event], closes: Closes, today: date) -> list[Part]:
+    """Every asset ever bought, in the order of the first buy."""
+    fund = _Fund(_Prices(events, closes))
+    flows: dict[str, float] = {}
+    for e in in_order(events):
+        fund.add(e)
+        if e.kind == "buy":
+            flows[e.symbol] = flows.get(e.symbol, 0) - e.amount
+        elif e.kind in ("sell", "dividend"):
+            flows[e.symbol] += e.amount
+    fund.share_out(today)
+    out = []
+    for symbol, flow in flows.items():
+        worth = fund.base[symbol]
+        out.append(Part(symbol, None if worth is None else worth + flow, fund.points[symbol]))
     return out
 
 

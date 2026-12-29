@@ -1,13 +1,14 @@
+import { ArrowBack } from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
+  Card,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   LinearProgress,
-  Paper,
   Stack,
   Table,
   TableBody,
@@ -19,21 +20,12 @@ import {
   type TextFieldProps,
 } from '@mui/material';
 import type { FormEvent, ReactNode } from 'react';
+import { Link } from 'react-router';
+import { glass } from './theme';
 
-// Set per theme in App.tsx. Green and red mean gain and loss only.
-export const GREEN = 'var(--gain)';
-export const RED = 'var(--loss)';
-
-/** Side margins and width of a page's content. */
-export const PAGE = {
-  width: '100%',
-  maxWidth: 1280,
-  mx: 'auto',
-  px: { xs: 2, md: 3, lg: 4 },
-} as const;
-
-/** Colour of a gain or loss; zero and unknown stay plain. */
-export const signColor = (x: number | null | undefined) => (!x ? undefined : x > 0 ? GREEN : RED);
+/** Colour of a gain or loss, for `sx`; zero and unknown stay plain. */
+export const signColor = (x: number | null | undefined) =>
+  !x ? undefined : x > 0 ? 'success.main' : 'error.main';
 
 /** What `usePoll` returned: a loading bar at first, then the data. When a refresh fails, the last data stays on screen. */
 export function Loaded<T>({
@@ -123,16 +115,30 @@ export function DataTable<T>({
 export function PageHead({
   title,
   note,
+  parent,
   children,
 }: {
   title: string;
   note?: ReactNode;
+  /** the page it was opened from */
+  parent?: { label: string; to: string };
   children?: ReactNode;
 }) {
   return (
     <Stack direction="row" spacing={1} alignItems="flex-start" flexWrap="wrap" useFlexGap>
       <Box sx={{ flex: 1, minWidth: 260 }}>
-        <Typography variant="h5" component="h1">
+        {parent && (
+          <Button
+            component={Link}
+            to={parent.to}
+            size="small"
+            startIcon={<ArrowBack />}
+            sx={{ ml: -0.5, mb: 0.5, color: 'text.secondary' }}
+          >
+            {parent.label}
+          </Button>
+        )}
+        <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
         {note && (
@@ -146,14 +152,107 @@ export function PageHead({
   );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A titled card. `padded` for anything but a table, which runs to the edges. */
+export function Section({
+  title,
+  action,
+  padded,
+  children,
+}: {
+  title: ReactNode;
+  /** beside the title */
+  action?: ReactNode;
+  padded?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <Paper sx={{ overflowX: 'auto' }}>
-      <Typography component="h2" variant="subtitle1" sx={{ px: 2, pt: 1.5, pb: 1 }}>
+    <Card sx={{ height: '100%', overflowX: 'auto' }}>
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        sx={{ px: 2, pt: 2, pb: 1 }}
+      >
+        <Typography component="h2" variant="subtitle1">
+          {title}
+        </Typography>
+        {action}
+      </Stack>
+      {padded ? <Box sx={{ px: 2, pb: 2 }}>{children}</Box> : children}
+    </Card>
+  );
+}
+
+export interface Figure {
+  label: string;
+  value: ReactNode;
+  note?: ReactNode;
+  color?: string;
+}
+
+/** The figures that support a page's main one, on one sheet of glass. */
+export function StatStrip({ stats }: { stats: Figure[] }) {
+  return (
+    <Card sx={[{ overflow: 'hidden' }, glass]}>
+      <Box
+        sx={{
+          // each cell rules its top and left; the outer ones are pushed out of the card
+          mt: '-1px',
+          ml: '-1px',
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(auto-fit, minmax(152px, 1fr))' },
+          '& > div': { px: 2, py: 2, borderTop: 1, borderLeft: 1, borderColor: 'divider' },
+        }}
+      >
+        {stats.map(s => (
+          <Stat key={s.label} {...s} />
+        ))}
+      </Box>
+    </Card>
+  );
+}
+
+/** A page's figures: the first leads, large on the open ground, and the rest support it. */
+export function StatRow({ stats: [lead, ...rest] }: { stats: Figure[] }) {
+  return (
+    <Stack spacing={2}>
+      <Stat {...lead} size="h2" />
+      <StatStrip stats={rest} />
+    </Stack>
+  );
+}
+
+/** Nothing here yet: what is missing, and the action that fills it. */
+export function Empty({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <Stack
+      alignItems="center"
+      spacing={2}
+      sx={{
+        textAlign: 'center',
+        px: 2,
+        py: 6,
+        border: '1px dashed',
+        borderColor: 'divider',
+        borderRadius: 2,
+      }}
+    >
+      <Typography variant="h5" component="p">
         {title}
       </Typography>
-      {children}
-    </Paper>
+      <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
+        {children}
+      </Typography>
+      {action}
+    </Stack>
   );
 }
 
@@ -163,20 +262,16 @@ export function Stat({
   note,
   color,
   size = 'h5',
-}: {
-  label: string;
-  value: ReactNode;
-  note?: ReactNode;
-  color?: string;
-  /** h3 for the one figure of a page */
-  size?: 'h5' | 'h3';
+}: Figure & {
+  /** h2 for the main figure of a page or a card */
+  size?: 'h5' | 'h2';
 }) {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary">
         {label}
       </Typography>
-      <Typography variant={size} component="div" sx={{ color }}>
+      <Typography variant={size} component="div" sx={{ color, overflowWrap: 'anywhere' }}>
         {value}
       </Typography>
       {note && (
@@ -187,6 +282,12 @@ export function Stat({
     </Box>
   );
 }
+
+/** For a field that takes a number. */
+export const NUMBER = { htmlInput: { inputMode: 'decimal' } } as const;
+
+/** For a list of the browser's own, so that it opens at once and can be typed into. */
+export const SELECT = { select: { native: true }, inputLabel: { shrink: true } } as const;
 
 /** A field of a form, full width. */
 export const Field = (p: TextFieldProps) => (

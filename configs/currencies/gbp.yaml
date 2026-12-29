@@ -1,0 +1,11 @@
+label: Pound sterling
+market: UK, London
+timezone: Europe/London
+suffix: .L
+indexes:  # to choose from on the Settings page; the first is used until then
+  "^FTAS": FTSE All-Share
+  "^FTSE": FTSE 100
+  "^FTMC": FTSE 250
+  "^FTLC": FTSE 350
+screener: { region: gb, exchanges: [LSE] }
+min_turnover: 1000000  # money traded in a stock on a usual day; less is too hard to sell

@@ -1,68 +1,19 @@
-import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Button, Grid, Link as MuiLink, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import {
-  day,
-  moment,
-  money,
-  pct,
-  qty,
-  share,
-  ticker,
-  usePoll,
-  type Basket,
-  type BasketEvent,
-  type GoalChange,
-  type Holding,
-} from '../api';
-import { Chart } from '../Chart';
-import { DataTable, Loaded, PageHead, Section, signColor, Stat } from '../ui';
-import { EventDialog, GoalDialog, MoneyDialog, PlanDialog, TradeDialog } from './dialogs';
+import { day, money, pct, points, qty, share, ticker, usePoll, whole, type Basket } from '../api';
+import { Lines, MoneyLines, Pie } from '../Chart';
+import { DataTable, Loaded, PageHead, Section, signColor, StatRow } from '../ui';
+import { Changelog } from './Changelog';
+import { AddDialog, BioDialog, MoneyDialog, TradeDialog, type Start } from './dialogs';
+import Find from './Find';
 
-type Open =
-  | { what: 'buy' | 'sell' | 'money' | 'goal' }
-  | { what: 'event'; event: BasketEvent }
-  | { what: 'plan'; stock: Holding };
+type Open = { what: 'buy' | 'sell'; start?: Start } | { what: 'money' | 'bio' | 'add' };
 
-/** What happened, in words. */
-export function told(e: BasketEvent | GoalChange, currency: string): string {
-  if (e.type === 'goal') return `Goal: ${e.goal || 'none'}`;
-  const amount = money(e.amount, currency);
-  const s = ticker(e.symbol);
-  switch (e.kind) {
-    case 'buy':
-      return `Bought ${qty(e.quantity)} ${s} for ${amount}`;
-    case 'sell':
-      return `Sold ${qty(e.quantity)} ${s} for ${amount}`;
-    case 'money_in':
-      return `Money in, ${amount}`;
-    case 'money_out':
-      return `Money out, ${amount}`;
-    case 'dividend':
-      return `Dividend from ${s}, ${amount}`;
-    case 'split':
-      return `${s} split: 1 share became ${qty(e.quantity)}`;
-  }
-}
+const TABS = { overview: 'Overview', find: 'Find stocks', changelog: 'Changelog' };
+type TabName = keyof typeof TABS;
 
-/** The line to type into Wealth Atlas, where this basket is one asset. Null when it isn't about money in or out. */
-export function atlasLine(e: BasketEvent | GoalChange, currency: string): string | null {
-  if (e.type === 'goal' || e.units === undefined) return null;
-  if (e.units === null) return 'Wealth Atlas: units unknown until every stock has a price';
-  const line = `Wealth Atlas: ${e.units < 0 ? 'Sell' : 'Buy'} ${qty(Math.abs(e.units))} units, ${money(e.amount, currency)}`;
-  return e.final ? line : `${line}. The units can still change until the market has closed`;
-}
-
-const sellAt = (s: Holding, currency: string) =>
-  [
-    s.sell_below != null && `below ${money(s.sell_below, currency)}`,
-    s.sell_above != null && `above ${money(s.sell_above, currency)}`,
-    s.sell_condition,
-  ]
-    .filter(Boolean)
-    .join(', ');
-
-function Page({ b, reload }: { b: Basket; reload: () => void }) {
+function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void }) {
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => setOpen(null);
   const props = {
@@ -73,199 +24,265 @@ function Page({ b, reload }: { b: Basket; reload: () => void }) {
       reload();
     },
   };
-  const unpriced = b.stocks.filter(s => s.value == null).map(s => ticker(s.symbol));
-  const old = b.stocks.filter(s => s.price_day && b.index_day && s.price_day < b.index_day);
+  const unpriced = b.assets.filter(a => a.value == null).map(a => ticker(a.symbol));
+  const old = b.assets.filter(a => a.price_day && b.index_day && a.price_day < b.index_day);
+  const failed = [...b.assets, ...b.others.filter(a => !a.sold)].filter(a => a.prices_error);
+  const late = b.assets.filter(a => a.prices_late && !a.prices_error);
+  const named = (a: { symbol: string; name: string }) => (
+    <>
+      <MuiLink
+        component={Link}
+        to={`/baskets/${b.id}/stocks/${encodeURIComponent(a.symbol)}`}
+        sx={{ fontWeight: 600 }}
+      >
+        {ticker(a.symbol)}
+      </MuiLink>
+      <br />
+      {a.name}
+    </>
+  );
   return (
     <Stack spacing={3}>
-      <Box>
-        <Button component={Link} to="/" size="small" sx={{ ml: -0.5 }}>
-          All baskets
+      <PageHead
+        title={b.name}
+        parent={{ label: 'Baskets', to: '/baskets' }}
+        note={`${b.currency}. Cash to invest: ${money(b.cash, b.currency)}`}
+      >
+        <Button
+          variant={tab === 'find' ? 'outlined' : 'contained'}
+          onClick={() => setOpen({ what: 'buy' })}
+        >
+          Record a buy
         </Button>
-        <PageHead title={b.name} note={`${b.country_label}, ${b.currency}`}>
-          <Button variant="contained" onClick={() => setOpen({ what: 'buy' })}>
-            Record a buy
-          </Button>
-          <Button
-            variant="outlined"
-            disabled={b.stocks.length === 0}
-            onClick={() => setOpen({ what: 'sell' })}
-          >
-            Sell
-          </Button>
-          <Button onClick={() => setOpen({ what: 'money' })}>Money or dividend</Button>
-        </PageHead>
-      </Box>
+        <Button
+          variant="outlined"
+          disabled={b.assets.length === 0}
+          onClick={() => setOpen({ what: 'sell' })}
+        >
+          Record a sale
+        </Button>
+        <Button onClick={() => setOpen({ what: 'money' })}>Capital or dividend</Button>
+      </PageHead>
       <Stack direction="row" spacing={1} alignItems="baseline">
         <Typography variant="body2" sx={{ maxWidth: '80ch', whiteSpace: 'pre-wrap' }}>
-          <b>Goal:</b> {b.goal || 'none yet'}
+          <b>Bio:</b> {b.bio || 'none yet'}
         </Typography>
-        <Button size="small" onClick={() => setOpen({ what: 'goal' })}>
+        <Button size="small" onClick={() => setOpen({ what: 'bio' })}>
           Edit
         </Button>
       </Stack>
-      {unpriced.length > 0 && (
-        <Alert severity="warning">
-          No price for {unpriced.join(', ')}, so the value and growth of the basket are unknown.
-        </Alert>
-      )}
-      {old.length > 0 && (
-        <Alert severity="warning">
-          Old prices: {old.map(s => `${ticker(s.symbol)} from ${day(s.price_day)}`).join(', ')}.
-        </Alert>
-      )}
-      {b.prices_late && (
-        <Alert severity="warning">
-          Yahoo has not answered for some prices.{' '}
-          {b.prices_at ? `The oldest came in on ${moment(b.prices_at)}.` : 'None have come in yet.'}
-        </Alert>
-      )}
-      {b.since && (
-        <Paper sx={{ p: 2 }}>
-          <Stack
-            direction="row"
-            columnGap={4}
-            rowGap={2}
-            flexWrap="wrap"
-            alignItems="flex-end"
-            sx={{ mb: 2 }}
-          >
-            <Stat
-              label="Growth"
-              size="h3"
-              value={pct(b.growth)}
-              color={signColor(b.growth)}
-              note={`since ${day(b.since)}`}
-            />
-            <Stat label={`${b.index_label}, same time`} value={pct(b.index_growth)} />
-            <Stat label="Value" value={money(b.value, b.currency)} />
-            <Stat
-              label="Unit price"
-              value={money(b.unit_price, b.currency)}
-              note={`${qty(b.units)} units`}
-            />
-          </Stack>
-          <Chart points={b.chart} name={b.name} indexName={b.index_label} />
-          <Typography variant="caption" color="text.secondary">
-            Both start at 100. The index leaves out dividends; the basket has those you record.
-          </Typography>
-        </Paper>
-      )}
-      <Section title="Stocks">
-        <DataTable
-          rows={b.stocks}
-          rowKey={s => s.symbol}
-          empty="No stocks held. Record a buy after you made it at your broker."
-          columns={[
-            {
-              head: 'Stock',
-              cell: s => (
-                <>
-                  <b>{ticker(s.symbol)}</b>
-                  <br />
-                  {s.name}
-                </>
-              ),
-            },
-            { head: 'Share', num: true, cell: s => share(s.share) },
-            { head: 'Quantity', num: true, cell: s => qty(s.quantity) },
-            { head: 'Cost', num: true, cell: s => money(s.cost, b.currency) },
-            { head: 'Value', num: true, cell: s => money(s.value, b.currency) },
-            {
-              head: 'Growth',
-              num: true,
-              bold: true,
-              color: s => signColor(s.growth),
-              cell: s => pct(s.growth),
-            },
-            { head: 'Why', cell: s => s.reason },
-            { head: 'Sell', cell: s => sellAt(s, b.currency) },
-            { head: 'Review', cell: s => (s.review_date ? day(s.review_date) : '') },
-            {
-              head: 'Plan',
-              cell: s => (
-                <Button
-                  size="small"
-                  aria-label={`Edit the plan for ${ticker(s.symbol)}`}
-                  onClick={() => setOpen({ what: 'plan', stock: s })}
-                >
-                  Edit
-                </Button>
-              ),
-            },
-          ]}
+      <Tabs value={tab} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        {Object.entries(TABS).map(([k, label]) => (
+          <Tab
+            key={k}
+            value={k}
+            label={label}
+            component={Link}
+            to={`/baskets/${b.id}${k === 'overview' ? '' : `/${k}`}`}
+          />
+        ))}
+      </Tabs>
+      {tab === 'find' && (
+        <Find
+          b={b}
+          onBuy={start => setOpen({ what: 'buy', start })}
+          onBio={() => setOpen({ what: 'bio' })}
+          onCapital={() => setOpen({ what: 'money' })}
+          onAdded={reload}
         />
-        {b.since && (
-          <Typography variant="body2" sx={{ px: 2, py: 1.5 }}>
-            Cash {money(b.cash.value, b.currency)}
-            {b.cash.share != null && `, ${share(b.cash.share)} of the basket`}
-          </Typography>
-        )}
-      </Section>
-      <Section title="Changelog">
-        <DataTable
-          rows={b.changelog}
-          rowKey={e => `${e.type}${e.id}`}
-          empty="Nothing yet."
-          columns={[
-            {
-              head: 'Day',
-              cell: e => (
-                <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
-                  {day(e.day)}
-                </Box>
-              ),
-            },
-            {
-              head: 'What',
-              cell: e => {
-                const line = atlasLine(e, b.currency);
-                return (
-                  <>
-                    {told(e, b.currency)}
-                    {line && (
-                      <Typography variant="caption" component="div" color="text.secondary">
-                        {line}
-                      </Typography>
-                    )}
-                  </>
-                );
-              },
-            },
-            { head: 'Why', cell: e => e.note },
-            {
-              head: 'Correct',
-              cell: e =>
-                e.type === 'event' &&
-                e.kind !== 'split' && (
-                  <Button
-                    size="small"
-                    aria-label={`Correct: ${told(e, b.currency)}`}
-                    onClick={() => setOpen({ what: 'event', event: e })}
-                  >
-                    Edit
-                  </Button>
-                ),
-            },
-          ]}
-        />
-      </Section>
+      )}
+      {tab === 'overview' && (
+        <>
+          {unpriced.length > 0 && (
+            <Alert severity="warning">
+              No price for {unpriced.join(', ')}, so the value and growth of the basket are unknown.
+            </Alert>
+          )}
+          {old.length > 0 && (
+            <Alert severity="warning">
+              Old prices: {old.map(a => `${ticker(a.symbol)} from ${day(a.price_day)}`).join(', ')}.
+            </Alert>
+          )}
+          {failed.length > 0 && (
+            <Alert severity="warning">
+              Price scripts that failed:{' '}
+              {failed.map(a => `${ticker(a.symbol)} (${a.prices_error})`).join(', ')}. Correct the
+              script, or upload the prices.
+            </Alert>
+          )}
+          {late.length > 0 && (
+            <Alert severity="warning">
+              Prices not refreshed in the last hour: {late.map(a => ticker(a.symbol)).join(', ')}.
+            </Alert>
+          )}
+          {b.jumps.map(j => (
+            <Alert severity="warning" key={j.symbol + j.day}>
+              {ticker(j.symbol)} moved {pct(j.change)} on {day(j.day)}. If that was a split, record
+              it under Capital or dividend, or the growth is wrong.
+            </Alert>
+          ))}
+          {b.index_error && (
+            <Alert severity="warning">
+              No new figures for {b.index_label}: {b.index_error}
+            </Alert>
+          )}
+          {b.since && (
+            <>
+              <StatRow
+                stats={[
+                  {
+                    label: 'Growth',
+                    value: pct(b.growth),
+                    color: signColor(b.growth),
+                    note: `since ${day(b.since)}`,
+                  },
+                  { label: `${b.index_label}, same time`, value: pct(b.index_growth) },
+                  { label: 'Value', value: whole(b.value, b.currency) },
+                  { label: 'Gain', value: whole(b.gain, b.currency), color: signColor(b.gain) },
+                  { label: 'Capital put in', value: whole(b.capital, b.currency) },
+                  {
+                    label: 'Cash to invest',
+                    value: whole(b.cash, b.currency),
+                    note: b.cash_share == null ? undefined : `${share(b.cash_share)} of the basket`,
+                  },
+                  {
+                    label: 'Unit price',
+                    value: money(b.unit_price, b.currency),
+                    note: `${qty(b.units)} units`,
+                  },
+                ]}
+              />
+              <Grid container spacing={3}>
+                <Grid size={{ xs: 12, lg: 8 }}>
+                  <Section title={`Growth against ${b.index_label}`} padded>
+                    <Lines
+                      rows={b.chart}
+                      lines={[
+                        { key: 'basket', label: b.name },
+                        { key: 'index', label: b.index_label },
+                      ]}
+                      axis={String}
+                      format={x => (x == null ? '—' : pct(x - 100))}
+                    />
+                    <Typography variant="caption" color="text.secondary">
+                      Both start at 100. The index leaves out dividends; the basket has those you
+                      record.
+                    </Typography>
+                  </Section>
+                </Grid>
+                <Grid size={{ xs: 12, lg: 4 }}>
+                  <Section title="Allocation" padded>
+                    <Pie
+                      slices={b.allocation}
+                      currency={b.currency}
+                      empty="Appears once the basket has capital."
+                    />
+                  </Section>
+                </Grid>
+                <Grid size={12}>
+                  <Section title="Capital and value" padded>
+                    <MoneyLines
+                      rows={b.chart}
+                      against="capital"
+                      label="Capital"
+                      currency={b.currency}
+                    />
+                  </Section>
+                </Grid>
+              </Grid>
+            </>
+          )}
+          <Section title="Stocks">
+            <DataTable
+              rows={b.assets}
+              rowKey={s => s.symbol}
+              empty="Nothing held. Find stocks for this basket, buy at your broker, then record the buy here."
+              columns={[
+                {
+                  head: 'Stock',
+                  cell: named,
+                },
+                { head: 'Share', num: true, cell: s => share(s.share) },
+                { head: 'Quantity', num: true, cell: s => qty(s.quantity) },
+                { head: 'Price', num: true, cell: s => money(s.price, b.currency) },
+                { head: 'Cost', num: true, cell: s => money(s.cost, b.currency) },
+                { head: 'Value', num: true, cell: s => money(s.value, b.currency) },
+                {
+                  head: 'Growth',
+                  num: true,
+                  bold: true,
+                  color: s => signColor(s.growth),
+                  cell: s => pct(s.growth),
+                },
+              ]}
+            />
+          </Section>
+          {b.contributions.length > 0 && (
+            <Section title="What each stock contributed">
+              <DataTable
+                rows={b.contributions}
+                rowKey={c => c.symbol}
+                empty=""
+                columns={[
+                  { head: 'Stock', cell: named },
+                  {
+                    head: 'Gain',
+                    num: true,
+                    color: c => signColor(c.gain),
+                    cell: c => money(c.gain, b.currency),
+                  },
+                  {
+                    head: 'Points of growth',
+                    num: true,
+                    bold: true,
+                    color: c => signColor(c.points),
+                    cell: c => points(c.points),
+                  },
+                  { head: 'Now', cell: c => (c.held ? 'Held' : 'Sold') },
+                ]}
+              />
+              <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>
+                With dividends, fees and what was sold. The points add up to the growth of{' '}
+                {pct(b.growth)}.
+              </Typography>
+            </Section>
+          )}
+          <Section title="Not held">
+            <DataTable
+              rows={b.others}
+              rowKey={a => a.symbol}
+              empty="None. Add a stock here to follow its price before you buy."
+              columns={[
+                { head: 'Stock', cell: named },
+                { head: 'Status', cell: a => (a.sold ? 'Sold' : 'Not bought yet') },
+                { head: 'Price', num: true, cell: a => money(a.price, b.currency) },
+              ]}
+            />
+            <Button size="small" sx={{ mx: 2, mb: 1 }} onClick={() => setOpen({ what: 'add' })}>
+              Add a stock
+            </Button>
+          </Section>
+        </>
+      )}
+      {tab === 'changelog' && (
+        <Changelog title="Changelog" b={b} rows={b.changelog} onSaved={reload} />
+      )}
       {(open?.what === 'buy' || open?.what === 'sell') && (
-        <TradeDialog {...props} kind={open.what} />
+        <TradeDialog {...props} kind={open.what} start={open.start} />
       )}
       {open?.what === 'money' && <MoneyDialog {...props} />}
-      {open?.what === 'goal' && <GoalDialog {...props} />}
-      {open?.what === 'event' && <EventDialog {...props} event={open.event} />}
-      {open?.what === 'plan' && <PlanDialog {...props} stock={open.stock} />}
+      {open?.what === 'bio' && <BioDialog {...props} />}
+      {open?.what === 'add' && <AddDialog {...props} />}
     </Stack>
   );
 }
 
-export default function BasketPage() {
+export default function BasketPage({ tab }: { tab: TabName }) {
   const { id } = useParams();
   const { data, error, reload } = usePoll<Basket>(`/baskets/${id}`, 60_000);
   return (
     <Loaded data={data} error={error}>
-      {b => <Page b={b} reload={() => void reload()} />}
+      {b => <Page key={b.id} b={b} tab={tab} reload={() => void reload()} />}
     </Loaded>
   );
 }
