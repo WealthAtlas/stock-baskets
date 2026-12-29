@@ -440,6 +440,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             **head(b, c),
             "today": day,
             "now": now(b),
+            "whole": find_stocks.on_the_whole(basket_id),
             "strategy": store.strategy(basket_id),
             "limits": {
                 k: x for k, x in finder.rules_of(store, basket_id).model_dump().items() if k in LIMITS
@@ -690,6 +691,13 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         except Exception as e:  # the library raises many kinds
             log.warning("Yahoo: %r", e)
             raise HTTPException(502, f"Yahoo's screener did not answer: {e}") from e
+
+    @api.post("/api/baskets/{basket_id}/analyze")
+    def analyze(basket_id: int) -> dict[str, bool]:
+        """Claude checks and compares what is held and followed. It runs in the background."""
+        find(basket_id)
+        find_stocks.start_analysis(basket_id)
+        return {"ok": True}
 
     @api.get("/api/baskets/{basket_id}/find")
     def show_finder(basket_id: int) -> dict[str, Any]:

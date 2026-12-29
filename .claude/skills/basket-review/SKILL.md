@@ -15,6 +15,7 @@ Uses the `baskets` MCP tools. Quote the app's figures; never work one out.
 4. **Each asset held, against why it was bought:** `now` in `get_basket` has a verdict and reason for each, and its `case`: Claude's last check with its day, and the prices and day to act at. Give
    the verdicts as they are, never your own instead. "Look closer" is where you help: `check_stock` for today's news, read the `note` of its buys in the changelog, search the web for what breaks that
    reason, and give source and date.
+   `whole` is what Claude said of all of them together. When it is missing or `old`, offer `analyze_basket`, which searches for no new stocks.
 5. A sell price that is reached asks for a look, not a sale by itself: does the news explain it, would the strategy buy it today? A sell price that was lowered (`lowered_from`) needs a reason. A rise is not a reason to keep.
 6. Compare the whole with the bio: does it still hold what it says?
 7. Record what the user decides with `basket-record`; look for replacements with `basket-find`.

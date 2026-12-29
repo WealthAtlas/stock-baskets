@@ -169,9 +169,9 @@ function Search({
           {own
             ? 'Your own filters screen every market of this basket. '
             : 'Claude turns the bio and the strategy into a few searches of every market of this basket. '}
-          The app scores what passes. Claude checks the best and what you hold on the web, says how
-          much of the basket each deserves, and at which prices to buy and sell. The picks are then
-          followed under Now. It takes some minutes.
+          The app scores what passes. Claude checks the best on the web and compares them with what
+          you hold, so that a pick adds something new. The picks are then followed under What to do,
+          with prices to buy and sell at. It takes some minutes.
         </Typography>
         {!own && !b.bio && (
           <Alert
@@ -209,10 +209,13 @@ function Search({
 function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: () => void }) {
   const { busy, err, post } = usePost();
   const added = new Set(f.added);
-  const looked = s.stocks
+  // what was held then is judged under What to do
+  const found = s.stocks.filter(x => !x.held);
+  const bought = new Set(b.assets.map(a => a.symbol));
+  const looked = found
     .filter(x => x.opinion || x.opinion_error)
     .sort((x, y) => (y.share ?? -1) - (x.share ?? -1));
-  const rest = s.stocks.filter(x => !looked.includes(x));
+  const rest = found.filter(x => !looked.includes(x));
   const scored = rest.filter(x => x.score != null);
   const out = rest.filter(x => x.score == null);
   const add = async (x: Scanned) => {
@@ -254,7 +257,7 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
     })),
   ];
   const state = (x: Scanned) => {
-    if (x.held) return 'Held';
+    if (bought.has(x.own)) return 'Bought';
     if (x.picked) return 'Picked';
     return added.has(x.symbol) ? 'Followed' : 'Not picked';
   };
@@ -265,11 +268,6 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
           Not all of the best were compared with the bio: {s.bio_error}. Some may not belong here.
         </Alert>
       )}
-      {s.not_compared.length > 0 && (
-        <Alert severity="warning">
-          Not scored, because Yahoo&apos;s screener has no data: {s.not_compared.join(', ')}.
-        </Alert>
-      )}
       {!s.comparison && (
         <Alert severity="warning">
           Claude did not say how much of the basket each deserves: {s.comparison_error}. Find stocks
@@ -277,32 +275,7 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
         </Alert>
       )}
       {err && <Alert severity="error">{err}</Alert>}
-      {s.comparison && (
-        <Section title={`Claude on the whole basket, ${moment(s.at)}`} padded>
-          <Stack spacing={1} sx={{ maxWidth: '100ch' }}>
-            <Typography variant="body2">{s.comparison.summary}</Typography>
-            {s.comparison.weaker.map(x => (
-              <Typography key={x.held + x.new} variant="body2">
-                <b>
-                  {ticker(x.held)} looks weaker than {ticker(x.new)}:
-                </b>{' '}
-                {x.why}
-              </Typography>
-            ))}
-            {s.comparison.overlaps.map(t => (
-              <Typography key={t} variant="body2">
-                <b>The same risk:</b> {t}
-              </Typography>
-            ))}
-            <Typography variant="body2" color="text.secondary">
-              The basket moves {share(s.volatility.now)} a year, {share(s.volatility.after)} after
-              all that was to do.{' '}
-              {s.indexes.map(i => `${i.name}: ${share(i.volatility)}.`).join(' ')}
-            </Typography>
-          </Stack>
-        </Section>
-      )}
-      <Section title={`Checked by Claude: ${looked.length}`}>
+      <Section title={`${looked.length} new stocks checked by Claude, ${moment(s.at)}`}>
         <DataTable
           rows={looked}
           rowKey={x => x.symbol}
@@ -320,7 +293,7 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
               head: 'Why',
               cell: x => (
                 <Box sx={{ minWidth: 200, maxWidth: 320 }}>
-                  {x.share_why || (x.held ? '' : x.why_not)}
+                  {(!x.picked && x.why_not) || x.share_why}
                 </Box>
               ),
             },
@@ -348,7 +321,7 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
         >
           A score is the share of comparable stocks that this one beats, weighed by your strategy.
           It only decides which stocks Claude looks at. Neither the scores nor Claude&apos;s
-          judgement have been tested on past data. What to buy, and how many, is under Now.
+          judgement have been tested on past data. What to buy, and how many, is under What to do.
         </Typography>
       </Section>
       <Section title={s.rules.from_bio ? "Claude's searches" : 'Your search'} padded>

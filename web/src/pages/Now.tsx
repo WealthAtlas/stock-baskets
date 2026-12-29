@@ -2,9 +2,11 @@ import { Alert, Box, Button, Link as MuiLink, Stack, Typography } from '@mui/mat
 import { Link } from 'react-router';
 import {
   day,
+  moment,
   money,
   pct,
   qty,
+  score,
   share,
   ticker,
   usePost,
@@ -16,9 +18,15 @@ import {
   VERDICT,
 } from '../api';
 import { DataTable, Section, signColor, StatRow, type Column } from '../ui';
-import { Check } from './Check';
+import { Check, CHECK, SideBySide } from './Check';
 import type { Start } from './dialogs';
 
+const SCORES = [
+  ['value', 'Value'],
+  ['quality', 'Quality'],
+  ['growth', 'Company growth'],
+  ['trend', 'Trend'],
+] as const;
 const TO_DO: Verdict[] = ['sell', 'trim', 'look', 'more', 'buy'];
 
 /** A price in the basket's currency, and under it in the stock's own, where the broker shows it. */
@@ -210,6 +218,46 @@ export default function Now({
           },
         ]}
       />
+      <Section
+        title={
+          b.whole
+            ? `Claude on the whole basket, ${moment(b.whole.at)}`
+            : 'Claude on the whole basket'
+        }
+        action={
+          <Button
+            size="small"
+            disabled={busy || lines.length === 0}
+            onClick={() => post(`/baskets/${b.id}/analyze`, {})}
+          >
+            Analyze
+          </Button>
+        }
+        padded
+      >
+        <Stack spacing={1} sx={{ maxWidth: '100ch' }}>
+          {b.whole?.old && (
+            <Alert severity="info">This is over a week old. Analyze the basket again.</Alert>
+          )}
+          {b.whole?.comparison && <SideBySide c={b.whole.comparison} />}
+          {b.whole?.comparison && (
+            <Typography variant="body2" color="text.secondary">
+              The basket moves {share(b.whole.volatility.now)} a year,{' '}
+              {share(b.whole.volatility.after)} after all that was to do.{' '}
+              {b.whole.indexes.map(i => `${i.name}: ${share(i.volatility)}.`).join(' ')}
+            </Typography>
+          )}
+          {b.whole && !b.whole.comparison && (
+            <Alert severity="warning">
+              Claude did not compare the stocks: {b.whole.comparison_error}. Analyze again.
+            </Alert>
+          )}
+          <Typography variant="body2" color="text.secondary">
+            Analyze checks what you hold and follow with today&apos;s news and prices, in some
+            minutes. For new stocks, use Find stocks.
+          </Typography>
+        </Stack>
+      </Section>
       <Section title={todo.length ? `To do: ${todo.length}` : 'To do'}>
         <DataTable
           rows={todo}
@@ -260,7 +308,7 @@ export default function Now({
           ]}
         />
       </Section>
-      <Section title="Held">
+      <Section title="Scorecard: what you hold">
         <DataTable
           rows={held}
           rowKey={x => x.symbol}
@@ -275,7 +323,36 @@ export default function Now({
               color: x => signColor(x.growth),
               cell: x => pct(x.growth),
             },
-            price,
+            { head: 'Score', num: true, bold: true, cell: x => score(x.case?.score) },
+            ...SCORES.map(([k, head]) => ({
+              head,
+              num: true,
+              cell: (x: NowLine) => score(x.case?.scores[k]),
+            })),
+            {
+              head: 'The reason for it',
+              cell: x => (
+                <>
+                  {CHECK[x.case?.verdict ?? ''] || 'Not checked yet'}
+                  {x.case && (
+                    <Typography variant="caption" component="div" color="text.secondary">
+                      {day(x.case.day)}
+                    </Typography>
+                  )}
+                </>
+              ),
+            },
+            {
+              head: 'Share, wanted',
+              num: true,
+              cell: x => (
+                <>
+                  {share(x.share_now)}
+                  <br />
+                  {share(x.case?.share)}
+                </>
+              ),
+            },
             {
               head: 'Sell under',
               num: true,
@@ -290,26 +367,15 @@ export default function Now({
                 </>
               ),
             },
-            {
-              head: 'Target',
-              num: true,
-              cell: x => <Level c={x.case} of="sell_above" currency={b.currency} />,
-            },
-            review,
-            { head: 'Held for', num: true, cell: x => (x.days == null ? '—' : `${x.days} days`) },
-            {
-              head: 'Share, wanted',
-              num: true,
-              cell: x => (
-                <>
-                  {share(x.share_now)}
-                  <br />
-                  {share(x.case?.share)}
-                </>
-              ),
-            },
           ]}
         />
+        <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>
+          {b.whole?.scored_against
+            ? `A score is the share of comparable companies that this one beats, among those that Find stocks read on ${moment(b.whole.scored_against)}. `
+            : 'Scores need companies to compare with: they come with the first Find stocks. '}
+          A low score is no reason to sell by itself. Neither the scores nor Claude&apos;s judgement
+          has been tested.
+        </Typography>
       </Section>
       <Section
         title="Followed, not held"

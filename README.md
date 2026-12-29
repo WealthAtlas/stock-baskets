@@ -37,11 +37,13 @@ currency. For a stock from another market, record the total that your broker sho
 
 1. Write a bio: what it is after.
 2. Under "Strategy", write how it decides, or let Claude draft it from the bio, and set your limits. Switch on parts of a share if your broker sells them.
-3. "Find stocks", in some minutes. Its picks are then followed under "Now".
-4. Open "Now" once a day or less. "To do" says what to sell, trim, look at and buy, with amounts. Trade at your broker and record it from there. Write why, without amounts: each check asks whether that reason still stands.
+3. "Find stocks", in some minutes. Its picks are then followed under "What to do".
+4. Open "What to do" once a day or less. "To do" says what to sell, trim, look at and buy, with amounts. Trade at your broker and record it from there. Write why, without amounts: each check asks whether that reason still stands.
 5. When a stock says "Look closer", a price or its review day was reached or something is unclear: read why, and "Ask Claude again" for today's news.
 
-On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours. "Find stocks" again whenever you have cash or doubts.
+On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours.
+
+**Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
 The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
 
 ## Get alerts on your phone

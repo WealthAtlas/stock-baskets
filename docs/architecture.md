@@ -54,6 +54,7 @@ subject: a second one gets its own file and a row here.
 | Stock names while typing | | `stocks` |
 | A currency, its market and indexes | | `configs/currencies/`, `config` |
 | Alerts: what is new; when to look, the phone | `alerts` | `watch` |
+| An analysis: what is held and followed, without a scan | `ranking` (`score`) | `finder` (`analyze`) |
 | The daily news of what is held | `case` (`hear`) | `news` |
 | A setting | | `settings` |
 | Logs | | `logs`, then its routes in `server` |
@@ -62,7 +63,7 @@ subject: a second one gets its own file and a row here.
 | Page or piece | In `web/src/` |
 |---|---|
 | Dashboard; list of baskets; one basket; one stock; alerts; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Alerts`, `Logs`, `Settings` |
-| The tabs of a basket: what to do now; scans; how it did; the changelog, of a stock too | `pages/Now`; `Find`; `Results`; `Changelog` |
+| The tabs of a basket: What to do; Find stocks; Performance; Changelog, of a stock too | `pages/Now`; `Find`; `Results`; `Changelog` |
 | What Claude found, and how far it is | `pages/Check` |
 | Forms | `pages/dialogs`, `StrategyDialog`, `CaseDialog`, `StockPicker` |
 | Routes; sidebar; colours and type; charts; shared pieces | `App`; `Layout`; `theme`; `Chart`; `ui` |
@@ -213,6 +214,15 @@ flowchart LR
   judge them later (`plan.md`).
 - **Time:** 3 minutes 15 seconds for 251 companies in three markets and 15 checks, at effort `medium` (one scan, 29 December 2026): reading 40 s, checks 2 minutes.
 - **The command that runs Claude names its provider** (Settings page): `claude-personal` alone uses the one that was used last, and on 29 December 2026 that was not Anthropic.
+
+## Analyzing a basket
+
+"Analyze" under "What to do" (`Finder.analyze`): is what is there still right? Find stocks asks what else could be bought, and has to check what is held too, to compare. So What to do shows what Claude said of the whole in whichever ran last (`on_the_whole`), and the Find stocks tab shows only what was not held.
+
+- What is held and followed is read, checked and compared as in a scan, and the cases are saved. **It adds no stock and takes none out.** It runs only when the user asks, and after 7 days the page says that it is old.
+- **Scores** need companies to rank among, so today's figures are compared with those that the last scan read. The page gives its day. Without a scan the scores are unknown. The check of one stock does the same.
+- **When no stock could be checked** (Claude's limit is reached), an analysis or a scan saves nothing and says why. When only the comparison fails, the checks are kept and so is the last view of the whole.
+- Saved in its own table (`analyses`), so that the last scan stays what the scores are compared with. Cases are read again before they are saved: prices that the user set meanwhile win.
 
 ## Settings and the list of stocks
 

@@ -76,7 +76,8 @@ def get_basket(basket_id: int, with_chart: bool = False) -> dict[str, Any]:
     - `verdict`: sell (the reason is gone, with a source), trim (over a limit), look (something needs the user), more, buy, wait, hold, skip; reason, quantity and amount.
     - `case`: Claude's last check, and the prices to act at (`buy_at`, `sell_below`, `sell_above`), `review` day, `wrong_if` and `share` of the basket. `by` says who set
       them, `day` when. They are in the basket's currency, under `own` in the stock's.
-    `at_risk`: % of the basket lost if every held stock with a sell price fell to it; `no_sell_price` lists those without."""
+    `at_risk`: % of the basket lost if every held stock with a sell price fell to it; `no_sell_price` lists those without.
+    `whole`: what Claude last said of all of them side by side, in a scan or an analysis; `old` after a week."""
     b = call("GET", f"/baskets/{basket_id}")
     if not with_chart:
         b.pop("chart")
@@ -171,6 +172,13 @@ def start_scan(basket_id: int) -> dict[str, Any]:
     """Searches the markets of the basket, checks the best and what is held on the web, and says how much of the basket each deserves and at which prices to act. Its picks
     are followed in the basket. It runs in the app for some minutes: see `job` in get_scan, then read `now` in get_basket."""
     return dict(call("POST", f"/baskets/{basket_id}/find/scan"))
+
+
+@server.tool(annotations=CHANGES)
+def analyze_basket(basket_id: int) -> dict[str, Any]:
+    """Has the app's Claude check all that is held and followed with today's news and prices, and compare them. It searches for no new stocks and adds or takes out
+    none. It takes some minutes: see `job` in get_scan, then read `now` and `whole` in get_basket."""
+    return dict(call("POST", f"/baskets/{basket_id}/analyze"))
 
 
 @server.tool(annotations=CHANGES)

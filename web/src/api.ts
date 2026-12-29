@@ -99,6 +99,8 @@ export interface Case extends Levels {
   /** the sell price before, when it went down */
   lowered_from: number | null;
   score: number | null;
+  /** value, quality, growth and trend; empty in a case from before they were kept */
+  scores: Record<string, number | null>;
   currency: string;
   own: Levels;
 }
@@ -256,6 +258,7 @@ export interface StrategyChange {
 export interface Basket extends Summary {
   today: string;
   now: Now;
+  whole: Whole | null;
   strategy: Strategy;
   limits: Limits;
   assets: Holding[];
@@ -341,6 +344,20 @@ export interface Comparison {
   summary: string;
 }
 
+/** The last of these, from a scan or an analysis. */
+export interface Whole {
+  at: string;
+  /** over a week */
+  old: boolean;
+  comparison: Comparison | null;
+  comparison_error: string;
+  /** in percent a year */
+  indexes: { name: string; volatility: number | null }[];
+  volatility: { now: number | null; after: number | null };
+  /** when the companies were read that the scores compare with; null: never, so there are no scores */
+  scored_against: string | null;
+}
+
 export interface Scan {
   at: string;
   /** what it looked for */
@@ -353,11 +370,6 @@ export interface Scan {
   checked: number;
   /** why the companies were not compared with the bio, or "" */
   bio_error: string;
-  /** in the basket, but unknown to Yahoo */
-  not_compared: string[];
-  /** in percent a year */
-  indexes: { name: string; volatility: number | null }[];
-  volatility: { now: number | null; after: number | null };
   comparison: Comparison | null;
   comparison_error: string;
   stocks: Scanned[];

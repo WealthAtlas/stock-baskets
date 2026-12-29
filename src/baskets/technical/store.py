@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS splits (
   id INTEGER PRIMARY KEY, basket_id INTEGER, symbol TEXT, day TEXT, ratio REAL NOT NULL, UNIQUE (basket_id, symbol, day));
 CREATE TABLE IF NOT EXISTS rules (basket_id INTEGER PRIMARY KEY REFERENCES baskets, rules TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS scans (id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, scan TEXT NOT NULL);
+-- what Claude said of the whole basket without a scan (finder.analyze)
+CREATE TABLE IF NOT EXISTS analyses (id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, analysis TEXT NOT NULL);
 -- what the user is told, one row for each cause (business/alerts.py). gone: the day on which the cause was over; sent: to the phone
 CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, cause TEXT NOT NULL,
@@ -228,6 +230,7 @@ class Store:
                 "assets",
                 "rules",
                 "scans",
+                "analyses",
                 "cases",
                 "strategies",
                 "alerts",
@@ -644,6 +647,20 @@ class Store:
             ).lastrowid
             assert i
             return i
+
+    def last_analysis(self, basket_id: int) -> dict[str, Any] | None:
+        with self._open() as c:
+            r = c.execute(
+                "SELECT analysis FROM analyses WHERE basket_id = ? ORDER BY id DESC LIMIT 1", (basket_id,)
+            ).fetchone()
+            return json.loads(r["analysis"]) if r else None
+
+    def save_analysis(self, basket_id: int, analysis: dict[str, Any]) -> None:
+        """Apart from the scans, whose companies the next analysis is scored against."""
+        with self._open(write=True) as c:
+            c.execute(
+                "INSERT INTO analyses (basket_id, analysis) VALUES (?, ?)", (basket_id, json.dumps(analysis))
+            )
 
 
 _BASKET = """SELECT b.id, b.name, b.currency, b.markets, g.bio FROM baskets b

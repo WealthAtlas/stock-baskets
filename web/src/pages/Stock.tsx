@@ -109,6 +109,10 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
                 { label: 'Growth', value: pct(held.growth), color: signColor(held.growth) },
                 { label: 'Cost', value: whole(held.cost, b.currency) },
                 ...gain,
+                {
+                  label: 'Held for',
+                  value: line?.days == null ? '—' : `${line.days} days`,
+                },
                 { label: 'Quantity', value: qty(held.quantity) },
                 { label: 'Average cost', value: money(held.average_cost, b.currency) },
                 price,

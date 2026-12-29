@@ -2,7 +2,7 @@
 Claude or the user sets them; code checks that they make sense, keeps them right after a split, and says when one is reached. No network, no Claude."""
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Any
 
@@ -37,6 +37,7 @@ class Case:
     lowered_from: float | None = None  # the sell price before, when it went down
     sector: str = ""
     score: float | None = None
+    scores: Mapping[str, float | None] = field(default_factory=dict)  # what it is made of
     currency: str = ""  # of the stock's own market, and what one unit of it was worth in the basket's
     rate: float = 1
     heard: date | None = None  # the day on which the daily news raised the doubt in it

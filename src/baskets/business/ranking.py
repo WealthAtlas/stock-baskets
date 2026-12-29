@@ -217,9 +217,10 @@ def score(
     held: Collection[str],
     own: Collection[str],
     weights: Mapping[str, float] | None = None,
+    peers: Sequence[Row] = (),
 ) -> list[Row]:
     """Every candidate, the best first and those without a score last. `own`: in the basket, not bought yet. `weights`: how much each
-    of SCORES counts; without them all count the same."""
+    of SCORES counts; without them all count the same. `peers`: only compared with, and not in the answer."""
     weights = weights or dict.fromkeys(SCORES, 1)
     rows = []
     for c in candidates:
@@ -230,7 +231,7 @@ def score(
         rows.append(row)
     # what can't be bought would only distort the comparison; the basket's own stocks are compared, whatever is wrong with them
     scored = [r for r in rows if r.held or r.own or not r.problem]
-    give_scores(scored, weights)
+    give_scores([*scored, *peers], weights)
     for r in scored:
         if r.score is None and not r.problem:
             missing = [name for name in SCORES if weights.get(name) and r.scores[name] is None]

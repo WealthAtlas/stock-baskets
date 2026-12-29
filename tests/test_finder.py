@@ -1,6 +1,7 @@
 """A scan from the rules to the saved picks, with a made-up market. Never the network, never Claude."""
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -186,6 +187,69 @@ def test_one_stock_is_checked_alone(s: Store, monkeypatch: pytest.MonkeyPatch) -
     f.run(b, lambda step: f.check_one(b, "HELD", step))
     assert [q for q, _ in asked] == ["holding"] and '"sell_below": 8' in asked[0][1]
     assert (lines(s)["HELD"]["verdict"], s.cases(1)["HELD"].share) == ("sell", 7)
+
+
+def analyze(s: Store) -> dict[str, Any]:
+    f, b = Finder(s), s.basket(1)
+    assert b
+    f.run(b, lambda step: f.analyze(b, finder.rules_of(s, 1), step))
+    return f.jobs[1]
+
+
+def test_an_analysis_changes_the_cases_and_not_the_stocks(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    s.save_rules(1, {**(s.rules(1) or {}), "stocks": 3})  # one place: B stays out, to compare with
+    answers(monkeypatch, comparison=shares(HELD=7))
+    go(s)
+    before, scan = s.assets(1), s.last_scan(1)
+    assert scan and "A" in before and s.cases(1)["A"].found
+
+    def meanwhile(prompt: str) -> dict[str, Any]:
+        if prompt.startswith("HELD.NS"):  # the user sets a price while Claude works
+            s.save_cases(1, {"HELD": replace(s.cases(1)["HELD"], sell_below=5, by="you")})
+        return {**STANDS, "summary": "Still fine"}
+
+    asked = answers(monkeypatch, holding=meanwhile, comparison=shares(HELD=9, A=0))
+    assert analyze(s)["error"] == ""
+    assert {q for q, _ in asked} == {"holding", "opinion", "comparison"}  # no search
+    assert s.assets(1) == before and s.last_scan(1) == scan  # a pick that got no place stays too
+    cases = s.cases(1)
+    assert (cases["HELD"].summary, cases["HELD"].sell_below, cases["HELD"].share) == ("Still fine", 5, 7)
+    assert cases["A"].share == 0 and lines(s)["A"]["verdict"] == "skip"
+    # the same figures against the same companies give the same scores
+    old = {x["symbol"]: x for x in scan["stocks"]}
+    assert cases["HELD"].score == old["HELD.NS"]["score"] and cases["HELD"].scores == old["HELD.NS"]["scores"]
+    whole = Finder(s).on_the_whole(1)
+    assert whole and set(whole["volatility"]) == {"now", "after"} and whole["indexes"] == scan["indexes"]
+    assert (
+        whole and whole["comparison"]["shares"] and whole["scored_against"] == scan["at"] and not whole["old"]
+    )
+
+
+def test_claude_out_of_reach_changes_nothing(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(_: str) -> dict[str, Any]:
+        raise RuntimeError("limit reached")
+
+    answers(monkeypatch)
+    go(s)
+    assert analyze(s)["error"] == ""
+    f = Finder(s)
+    before = s.assets(1), s.cases(1), s.last_scan(1), f.on_the_whole(1)
+    answers(monkeypatch, holding=fails, opinion=fails, comparison=fails)
+    assert "limit reached" in analyze(s)["error"] and "limit reached" in go(s)[0]["error"]
+    assert (s.assets(1), s.cases(1), s.last_scan(1), f.on_the_whole(1)) == before
+    answers(monkeypatch, holding={**STANDS, "summary": "New"}, comparison=fails)
+    assert "not compared. limit reached" in analyze(s)["error"]
+    assert s.cases(1)["HELD"].summary == "New" and f.on_the_whole(1) == before[3]
+
+
+def test_an_analysis_without_a_scan_or_data(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers(monkeypatch)
+    assert Finder(s).on_the_whole(1) is None
+    assert analyze(s)["error"] == ""
+    case = s.cases(1)["HELD"]
+    assert (case.verdict, case.score, set(case.scores.values())) == ("stands", None, {None})
+    monkeypatch.setattr(yahoo, "candidates", lambda *_: [])
+    assert "only 0 of 1" in analyze(s)["error"] and s.cases(1)["HELD"] == case
 
 
 def test_all_markets_are_read_and_a_company_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

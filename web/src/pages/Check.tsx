@@ -1,8 +1,8 @@
 import { Alert, Box, LinearProgress, Link as MuiLink, Typography } from '@mui/material';
 import { useEffect, useRef } from 'react';
-import { usePoll, type Job, type Opinion } from '../api';
+import { ticker, usePoll, type Comparison, type Job, type Opinion } from '../api';
 
-const CHECK = {
+export const CHECK = {
   fits: 'Nothing against it',
   wait: 'Wait',
   skip: 'Skip',
@@ -41,6 +41,28 @@ export function Check({ o, error }: { o: Opinion | null; error?: string }) {
           ))}
       </details>
     </Typography>
+  );
+}
+
+/** What Claude says of all the stocks together. */
+export function SideBySide({ c }: { c: Comparison }) {
+  return (
+    <>
+      <Typography variant="body2">{c.summary}</Typography>
+      {c.weaker.map(x => (
+        <Typography key={x.held + x.new} variant="body2">
+          <b>
+            {ticker(x.held)} looks weaker than {ticker(x.new)}:
+          </b>{' '}
+          {x.why}
+        </Typography>
+      ))}
+      {c.overlaps.map(t => (
+        <Typography key={t} variant="body2">
+          <b>The same risk:</b> {t}
+        </Typography>
+      ))}
+    </>
   );
 }
 

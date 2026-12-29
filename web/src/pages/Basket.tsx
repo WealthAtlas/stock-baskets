@@ -14,7 +14,12 @@ import { StrategyDialog } from './StrategyDialog';
 type Open =
   { what: 'buy' | 'sell'; start?: Start } | { what: 'money' | 'bio' | 'add' | 'strategy' };
 
-const TABS = { now: 'Now', find: 'Find stocks', results: 'Results', changelog: 'Changelog' };
+const TABS = {
+  now: 'What to do',
+  find: 'Find stocks',
+  results: 'Performance',
+  changelog: 'Changelog',
+};
 type TabName = keyof typeof TABS;
 
 function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void }) {
