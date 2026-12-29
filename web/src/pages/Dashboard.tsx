@@ -35,6 +35,7 @@ function BasketCard({ b }: { b: OnDashboard }) {
           />
           <Stat label="Gain" value={whole(b.gain, b.currency)} color={signColor(b.gain)} />
           <Stat label="Cash to invest" value={whole(b.cash, b.currency)} />
+          <Stat label="To do" value={b.to_do || 'Nothing'} />
         </Stack>
         <GrowthLines b={b} />
       </Stack>

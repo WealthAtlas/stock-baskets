@@ -13,14 +13,17 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from baskets.business.alerts import Alert
+from baskets.business.case import Case, after_splits, from_json, to_json
 from baskets.business.changes import CENT, Refused, Short, check, missing_cash
 from baskets.business.growth import Event, Kind
 from baskets.technical.config import currencies, index_script
 
 BACKUPS = 14
 MARGIN = timedelta(days=10)  # prices from this long before the first event: that day may be a holiday
+NO_STRATEGY = {"text": "", "value": 1, "quality": 1, "growth": 1, "trend": 1}
 SAME_SPLIT = timedelta(days=7)  # a script's split this close to one recorded by hand is the same one
-VERSION = 6  # of the tables: raise it with every change to them, see _migrate
+VERSION = 8  # of the tables: raise it with every change to them, see _migrate
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS baskets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, currency TEXT NOT NULL,
@@ -32,6 +35,12 @@ CREATE TABLE IF NOT EXISTS compared (
   PRIMARY KEY (basket_id, symbol));
 CREATE TABLE IF NOT EXISTS bios (
   id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, bio TEXT NOT NULL, note TEXT NOT NULL);
+-- how the basket decides: every version, as the bios
+CREATE TABLE IF NOT EXISTS strategies (
+  id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, strategy TEXT NOT NULL, note TEXT NOT NULL);
+-- the case for a stock (business/case.py): every version, the last one counts
+CREATE TABLE IF NOT EXISTS cases (
+  id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, basket_id INTEGER NOT NULL REFERENCES baskets, day TEXT NOT NULL, kind TEXT NOT NULL,
   amount REAL NOT NULL, symbol TEXT NOT NULL, quantity REAL NOT NULL, note TEXT NOT NULL,
@@ -49,6 +58,16 @@ CREATE TABLE IF NOT EXISTS splits (
   id INTEGER PRIMARY KEY, basket_id INTEGER, symbol TEXT, day TEXT, ratio REAL NOT NULL, UNIQUE (basket_id, symbol, day));
 CREATE TABLE IF NOT EXISTS rules (basket_id INTEGER PRIMARY KEY REFERENCES baskets, rules TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS scans (id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, scan TEXT NOT NULL);
+-- what the user is told, one row for each cause (business/alerts.py). gone: the day on which the cause was over; sent: to the phone
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY, basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, cause TEXT NOT NULL,
+  verdict TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL, gone TEXT, sent TEXT);
+-- each daily look at the news of a held stock (technical/news.py): Claude's answer, or why there is none after so many tries
+CREATE TABLE IF NOT EXISTS news (
+  basket_id INTEGER NOT NULL REFERENCES baskets, symbol TEXT NOT NULL, day TEXT NOT NULL, answer TEXT, error TEXT NOT NULL,
+  tries INTEGER NOT NULL, PRIMARY KEY (basket_id, symbol, day));
+-- when each basket was last looked at for alerts
+CREATE TABLE IF NOT EXISTS watched (basket_id INTEGER PRIMARY KEY REFERENCES baskets, at TEXT NOT NULL);
 -- only those that the user saved
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS fetches (
@@ -122,7 +141,8 @@ class Store:
                     _to_version_4(c)
                     if version < 5:
                         _to_version_5(c)  # it sets the markets and the index, which were chosen since
-                    _to_version_6(c)
+                    if version < 6:
+                        _to_version_6(c)
                     c.execute(f"PRAGMA user_version = {VERSION}")
                 except BaseException:
                     c.execute("ROLLBACK")
@@ -208,6 +228,11 @@ class Store:
                 "assets",
                 "rules",
                 "scans",
+                "cases",
+                "strategies",
+                "alerts",
+                "watched",
+                "news",
                 "events",
                 "bios",
                 "compared",
@@ -221,6 +246,50 @@ class Store:
             return [
                 dict(r) for r in c.execute("SELECT * FROM bios WHERE basket_id = ? ORDER BY id", (basket_id,))
             ]
+
+    def strategy(self, basket_id: int) -> dict[str, Any]:
+        """How it decides: words, and how much each score counts. Until the user saves one, all count the same."""
+        saved = self.strategies(basket_id)
+        return saved[-1]["strategy"] if saved else dict(NO_STRATEGY)
+
+    def strategies(self, basket_id: int) -> list[dict[str, Any]]:
+        """Every version, the first one first."""
+        with self._open() as c:
+            rows = c.execute("SELECT * FROM strategies WHERE basket_id = ? ORDER BY id", (basket_id,))
+            return [{**dict(r), "strategy": json.loads(r["strategy"])} for r in rows]
+
+    def save_strategy(self, basket_id: int, strategy: Mapping[str, Any], note: str, today: date) -> None:
+        """Added to the earlier ones, with why it changed."""
+        if strategy == self.strategy(basket_id):
+            return
+        with self._open(write=True) as c:
+            c.execute(
+                "INSERT INTO strategies (basket_id, day, strategy, note) VALUES (?, ?, ?, ?)",
+                (basket_id, str(today), json.dumps(strategy), note.strip()),
+            )
+
+    # --- cases
+
+    def cases(self, basket_id: int) -> dict[str, Case]:
+        """The last one of each stock, by its symbol in the basket. A split since then is in its prices."""
+        with self._open() as c:
+            rows = c.execute(
+                "SELECT symbol, content FROM cases WHERE id IN (SELECT max(id) FROM cases WHERE basket_id = ? GROUP BY symbol)",
+                (basket_id,),
+            ).fetchall()
+            splits = [e for e in _events(c, basket_id) if e.kind == "split"]
+        out = {r["symbol"]: from_json(json.loads(r["content"])) for r in rows}
+        for e in splits:
+            if (x := out.get(e.symbol)) and e.day > x.day:
+                out[e.symbol] = after_splits(x, e.quantity)
+        return out
+
+    def save_cases(self, basket_id: int, cases: Mapping[str, Case]) -> None:
+        with self._open(write=True) as c:
+            c.executemany(
+                "INSERT INTO cases (basket_id, symbol, content) VALUES (?, ?, ?)",
+                [(basket_id, s, json.dumps(to_json(x))) for s, x in cases.items()],
+            )
 
     # --- events
 
@@ -347,7 +416,7 @@ class Store:
                 "SELECT 1 FROM events WHERE basket_id = ? AND symbol = ?", (basket_id, symbol)
             ).fetchone():
                 raise Refused(f"{symbol} is in the changelog, so it can't be removed. Record a sale instead")
-            for table in ("assets", "prices", "splits", "fetches"):
+            for table in ("assets", "prices", "splits", "fetches", "cases", "news"):
                 c.execute(f"DELETE FROM {table} WHERE basket_id = ? AND symbol = ?", (basket_id, symbol))
 
     # --- prices
@@ -470,6 +539,69 @@ class Store:
         with self._open() as c:
             rows = c.execute("SELECT symbol, at, error FROM fetches WHERE basket_id = ?", (basket_id,))
             return {r["symbol"]: {"at": r["at"], "error": r["error"]} for r in rows}
+
+    # --- alerts
+
+    def alerts(self, basket_id: int) -> list[Alert]:
+        """Every one, the first one first."""
+        with self._open() as c:
+            rows = c.execute("SELECT * FROM alerts WHERE basket_id = ? ORDER BY id", (basket_id,))
+            return [Alert(**{**dict(r), "gone": _day(r["gone"])}) for r in rows]
+
+    def save_alerts(
+        self,
+        basket_id: int,
+        new: Sequence[Alert],
+        back: Sequence[int],
+        gone: Sequence[int],
+        today: date,
+        at: str,
+    ) -> None:
+        """What one look found, and when it was: all of it or nothing, so that a cause is never told twice or lost."""
+        with self._open(write=True) as c:
+            c.executemany(
+                "INSERT INTO alerts (basket_id, symbol, cause, verdict, text, at) VALUES (?, ?, ?, ?, ?, ?)",
+                [(basket_id, x.symbol, x.cause, x.verdict, x.text, at) for x in new],
+            )
+            c.executemany("UPDATE alerts SET gone = NULL WHERE id = ?", [(i,) for i in back])
+            c.executemany("UPDATE alerts SET gone = ? WHERE id = ?", [(str(today), i) for i in gone])
+            c.execute("INSERT OR REPLACE INTO watched VALUES (?, ?)", (basket_id, at))
+
+    def alerts_sent(self, ids: Sequence[int], at: str) -> None:
+        with self._open(write=True) as c:
+            c.executemany("UPDATE alerts SET sent = ? WHERE id = ?", [(at, i) for i in ids])
+
+    def watched(self) -> dict[int, datetime]:
+        """When each basket was last looked at for alerts."""
+        with self._open() as c:
+            return {
+                r["basket_id"]: datetime.fromisoformat(r["at"]) for r in c.execute("SELECT * FROM watched")
+            }
+
+    def news(self, basket_id: int) -> dict[str, dict[str, Any]]:
+        """The last look at each stock's news. `heard`: the last day with an answer."""
+        out: dict[str, dict[str, Any]] = {}
+        with self._open() as c:
+            for r in c.execute("SELECT * FROM news WHERE basket_id = ? ORDER BY day", (basket_id,)):
+                day, before = date.fromisoformat(r["day"]), out.get(r["symbol"], {"heard": None})
+                out[r["symbol"]] = {
+                    "day": day,
+                    "answer": json.loads(r["answer"]) if r["answer"] else None,
+                    "error": r["error"],
+                    "tries": r["tries"],
+                    "heard": before["heard"] if r["error"] else day,
+                }
+        return out
+
+    def save_news(
+        self, basket_id: int, symbol: str, day: date, answer: Mapping[str, Any] | None, error: str
+    ) -> None:
+        with self._open(write=True) as c:
+            c.execute(
+                """INSERT INTO news VALUES (?, ?, ?, ?, ?, 1)
+                   ON CONFLICT DO UPDATE SET answer = excluded.answer, error = excluded.error, tries = tries + 1""",
+                (basket_id, symbol, str(day), json.dumps(answer) if answer else None, error),
+            )
 
     # --- settings
 

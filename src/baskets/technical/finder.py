@@ -1,43 +1,54 @@
 """Finding stocks for one basket: its rules, and the scan that runs in the background.
 
-Claude reads the bio and the names of what is held, and turns them into a few searches, each from another angle. The market is screened by each, and
-`business.ranking` scores all that was read, with the basket's own stocks. Claude takes what is not what the bio asks for out of the best, and checks a
-shortlist and what is held on the web, each stock once. `business.plan` then says what to sell, buy and hold, and Claude compares the whole.
-When Claude fails after the searches there is still a plan, and it says what was not checked.
+Claude reads the bio, the strategy and the names of what is held, and turns them into a few searches, each from another angle. Every market of the basket is
+screened by each, and `business.ranking` scores all that was read, with the basket's own stocks. Claude takes what is not what the bio asks for out of the
+best, checks a shortlist and what is held on the web, each stock once, and then says side by side how much of the basket each deserves.
+What it finds is saved as the case of each stock; `today.py` works out what to do from it, every day, without another scan.
 """
 
 import hashlib
 import json
 import logging
 import math
+import re
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, date, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from baskets.advisor import belongs, comparison, holding, opinion, rules
+from baskets.advisor import belongs, comparison, holding, opinion, rules, strategy
 from baskets.business import overview, plan
+from baskets.business.case import PRICES, Case, checked, follow, reached
 from baskets.business.changes import Refused
-from baskets.business.growth import Event
 from baskets.business.ranking import (
     Basket,
     Candidate,
-    Limits,
     Row,
     correlation,
     in_turns,
+    pick,
+    price_levels,
     returns,
     score,
     shortlist,
+    usual,
     volatility,
 )
-from baskets.technical import claude, settings, yahoo
-from baskets.technical.config import currencies, place, yahoo_symbol
-from baskets.technical.store import Store
+from baskets.technical import claude, prices, settings, today, yahoo
+from baskets.technical.config import (
+    Currency,
+    currencies,
+    markets,
+    own_symbol,
+    place,
+    stock_script,
+    yahoo_symbol,
+)
+from baskets.technical.store import Asset, Store
 
 log = logging.getLogger("baskets.finder")
 AT_ONCE = 8  # questions to Claude
@@ -49,6 +60,33 @@ ABOUT = 300  # letters of what a company does, for the question which ones belon
 SHORT, LONG = 6, 20  # the shortest and the longest shortlist
 SPARE = 1.5  # stocks on it for each free place
 ALIKE = 0.6  # a correlation worth telling Claude
+FORMAT = 2  # of a saved scan: the page can't show earlier ones
+# what Claude hears of a stock beside its scores
+FIGURES: tuple[str, ...] = (
+    "pe",
+    "forward_pe",
+    "pb",
+    "ev_to_ebitda",
+    "cash_yield",
+    "dividend_yield",
+    "roe",
+    "operating_margin",
+    "net_margin",
+    "debt_to_equity",
+)
+FIGURES += ("sales_growth_quarter", "profit_growth_quarter", "market_cap", "results_expected")
+COMPARED = ("pe", "pb", "ev_to_ebitda", "roe", "operating_margin")  # with the median of the sector
+PATH = (
+    "return_12m",
+    "return_6m",
+    "change_3m",
+    "change_1m",
+    "above_200d",
+    "above_50d",
+    "under_52w_high",
+    "volatility",
+    "usual_daily_move",
+)
 
 
 class Limit(BaseModel):
@@ -69,8 +107,13 @@ class Angle(BaseModel):
     sectors: list[str] = []
     industries: list[str] = []
 
-    def asked_of_yahoo(self) -> tuple[list[dict[str, Any]], list[str], list[str]]:
-        return [f.model_dump() for f in self.filters], self.sectors, self.industries
+    def asked_of_yahoo(self, rate: float = 1) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+        """`rate`: what one unit of the market's money is worth in the basket's, in which the filters are."""
+        out = [f.model_dump() for f in self.filters]
+        for f in out:
+            if f["field"] == "market_cap":
+                f |= {k: f[k] / rate for k in ("min", "max") if f[k] is not None}
+        return out, self.sectors, self.industries
 
 
 class Rules(BaseModel):
@@ -85,6 +128,7 @@ class Rules(BaseModel):
     max_share: float = Field(default=20, gt=0, le=100)
     max_sector: float = Field(default=35, gt=0, le=100)
     min_cash: float = Field(default=5, ge=0, lt=100)
+    part_shares: bool = False  # the user's broker sells parts of a share
     not_covered: list[str] = []  # what the bio asks and no filter can check
     made_for: str = ""  # the bio and the holdings that Claude's searches were made for: see `mark`
 
@@ -123,8 +167,6 @@ def save_rules(store: Store, basket: dict[str, Any], given: Rules) -> None:
 
 def check(basket: dict[str, Any], r: Rules) -> None:
     home = currencies()[basket["currency"]]
-    if home.code not in basket["markets"]:
-        raise Refused(f"Scans search only {home.market} for now, and this basket doesn't buy there")
     if r.from_bio:
         if not basket["bio"]:
             raise Refused("This basket has no bio. Write what it is after, or set the filters yourself")
@@ -137,15 +179,9 @@ def check(basket: dict[str, Any], r: Rules) -> None:
         yahoo.query(home, *a.asked_of_yahoo())
 
 
-def book(events: Sequence[Event]) -> str:
-    """Changes with every trade and every move of money: a plan made for another one is out of date."""
-    text = json.dumps([[e.id, str(e.day), e.kind, e.symbol, e.quantity, e.amount] for e in events])
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
-def mark(bio: str, held: list[str]) -> str:
-    """The same bio and holdings keep their filters, so that a scan of the next day can be compared with this one."""
-    text = json.dumps([bio, sorted(held), rules.QUESTION.version])
+def mark(bio: str, how: str, where: list[str], held: list[str]) -> str:
+    """The same bio, strategy, markets and holdings keep their filters, so that a scan of the next day can be compared with this one."""
+    text = json.dumps([bio, how, sorted(where), sorted(held), rules.QUESTION.version])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -153,65 +189,125 @@ def mark(bio: str, held: list[str]) -> str:
 class Market:
     """All that one scan read, and what Claude said of it. Everything goes by the screener's symbol."""
 
-    about: dict[str, Any]  # what the page shows beside the plan
-    bio: str
-    names: dict[str, str]  # of the basket's own stocks
-    assets: dict[str, dict[str, Any]]  # what is held, as `overview.assets` has it
+    about: dict[str, Any]  # what the page shows beside the stocks
+    basket: dict[str, Any]
+    strategy: dict[str, Any]
+    own: dict[str, str]  # the basket's own stocks: their symbol in it
+    names: dict[str, str]
+    held: set[str]
     notes: dict[str, list[str]]  # of the buys of what is held
-    cash: float
-    value: float | None
-    rules: Rules
+    cases: dict[str, Case]  # as they were before
+    rates: dict[str, float]  # what one unit of a currency is worth in the basket's
     found: dict[str, Candidate]
     rows: list[Row]  # the best score first
-    opinions: dict[str, dict[str, Any]] = field(default_factory=dict)  # of what could be bought
-    checks: dict[str, dict[str, Any]] = field(default_factory=dict)  # of what is held
+    today: date
+    answers: dict[str, dict[str, Any]] = field(default_factory=dict)  # of the check of each stock
     errors: dict[str, str] = field(default_factory=dict)  # why there is no answer on a stock
     foreign: dict[str, str] = field(default_factory=dict)  # not what the bio asks for, and why
+    shares: dict[str, dict[str, Any]] = field(default_factory=dict)  # of the basket, that Claude gives each
 
     def __post_init__(self) -> None:
         self.by = {r.symbol: r for r in self.rows}
         self.moves = {s: returns(c.closes) for s, c in self.found.items() if c.closes}
+        self.usual = usual(list(self.found.values()), COMPARED)
+        self.how = strategy.words(self.strategy)
 
-    def holdings(self) -> list[plan.Holding]:
-        out = []
-        for s, a in self.assets.items():
-            r = self.by.get(s)
-            out.append(
-                plan.Holding(
-                    symbol=s,
-                    name=(r and r.name) or self.names[s],
-                    sector=r.sector if r else "",
-                    quantity=a["quantity"],
-                    value=a["value"],
-                    growth=a["growth"],
-                    price=r.price if r else None,
-                    volatility=r.measures["volatility"] if r else None,
-                    score=r.score if r else None,
-                    problem=r.problem if r else "Not scored: Yahoo's screener has no data for it here",
-                    results=r.results if r else "",
-                    check=self.checks.get(s),
-                    check_error=self.errors.get(s, ""),
-                )
-            )
-        return out
+    def sector(self, s: str) -> str:
+        return self.by[s].sector if s in self.by else ""
+
+    def market(self, s: str) -> Currency:
+        home = currencies()[self.basket["currency"]]
+        if s in self.own:
+            return place(home, self.own[s])[0]
+        return markets()[self.found[s].figures["currency"]]
 
     def against(self) -> dict[str, str]:
         """What may not be picked, and why."""
-        out = {s: f"Not for this basket: {why}" for s, why in self.foreign.items()}
-        return out | {
-            s: f"Claude: {o['summary']}" for s, o in self.opinions.items() if o["verdict"] == "skip"
-        }
+        out = {s: f"Claude gives it no place: {x['why']}" for s, x in self.shares.items() if x["share"] <= 0}
+        out |= {s: f"Claude: {o['summary']}" for s, o in self.answers.items() if o["verdict"] == "skip"}
+        return out | {s: f"Not for this basket: {why}" for s, why in self.foreign.items()}
 
     def told(self, s: str) -> dict[str, Any]:
         """What Claude hears of a stock from code. Never a quantity, cost, growth or amount."""
         r = self.by.get(s)
         if not r:
             return {"symbol": s, "name": self.names[s], "figures": "unknown"}
-        out: dict[str, Any] = {"symbol": s, "name": r.name, "sector": r.sector, "price": r.price}
-        out |= {"score": r.score, "results_expected": self.found[s].figures.get("results_expected")}
-        for k in ("scores", "measures"):
-            out[k] = {name: None if y is None else round(y, 1) for name, y in getattr(r, k).items()}
-        return out
+        c = self.found[s]
+
+        def short(x: Any) -> Any:
+            return float(f"{x:.4g}") if isinstance(x, float) else x
+
+        return {
+            "symbol": s,
+            "name": r.name,
+            "sector": r.sector,
+            "industry": c.figures.get("industry"),
+            "currency": c.figures.get("currency"),
+            "price": r.price,
+            "score": short(r.score),
+            "scores": {k: short(x) for k, x in r.scores.items()},
+            "figures": {k: short(c.figures.get(k)) for k in FIGURES},
+            "median_of_its_sector": {k: short(x) for k, x in self.usual.get(r.sector, {}).items()},
+            "price_path_percent": {k: short(r.measures[k]) for k in PATH},
+            "price_levels": {k: short(x) for k, x in price_levels(c).items()},
+        }
+
+    def before(self, s: str) -> dict[str, Any]:
+        """What was set at the last check, in the stock's own currency, and which of it was reached."""
+        c = self.cases.get(s)
+        if not c:
+            return {}
+        rate, price = self.rate(s), self.by[s].price if s in self.by else None
+        now = None if price is None else price * rate
+        out: dict[str, Any] = {
+            k: None if (x := getattr(c, k)) is None else round(x / rate, 4) for k in PRICES
+        }
+        out |= {"day": str(c.day), "review": str(c.review or "none"), "wrong_if": c.wrong_if, "set_by": c.by}
+        return {**out, "reached": [text for _, text in reached(c, now, self.today)]}
+
+    def rate(self, s: str) -> float:
+        return self.rates[self.market(s).code]
+
+    def case(self, s: str) -> Case:
+        """What this scan makes of a stock, with what stays of the case before."""
+        said, r = self.answers.get(s), self.by.get(s)
+        code, rate = self.market(s).code, self.rate(s)
+        size = self.shares.get(s)
+        base = Case(
+            day=self.today,
+            sector=self.sector(s),
+            score=r.score if r else None,
+            currency=code,
+            rate=rate,
+            share=size["share"] if size else None,
+            share_why=size["why"] if size else "",
+        )
+        if not said:
+            return follow(replace(base, error=self.errors.get(s, "not checked")), self.cases.get(s))
+        prices, wrong = checked(said, r.price if r else None, self.today)
+        prices |= {k: x * rate for k in PRICES if (x := prices[k]) is not None}
+        for x in wrong:
+            log.warning("%s: left out of Claude's answer: %s", s, x)
+        new = replace(
+            base,
+            verdict=said["verdict"],
+            summary=said["summary"],
+            news=tuple(said["news"]),
+            for_it=tuple(said.get("for_it", ())),
+            against_it=tuple(said.get("against_it", ())),
+            sources=tuple(said["sources"]),
+            buy_at=prices["buy_at"],
+            sell_below=prices["sell_below"],
+            sell_above=prices["sell_above"],
+            review=prices["review"],
+            wrong_if=said["wrong_if"],
+            levels_why=said["levels_why"],
+            left_out=tuple(wrong),
+        )
+        return follow(new, self.cases.get(s))
+
+
+Step = Callable[[str], None]
 
 
 class Finder:
@@ -222,17 +318,30 @@ class Finder:
         self._one_at_a_time = threading.Lock()  # Yahoo refuses who asks too much
 
     def start(self, basket_id: int) -> None:
+        """A scan of the markets, for the whole basket."""
         basket = self.store.basket(basket_id)
         assert basket
         r = rules_of(self.store, basket_id)
         check(basket, r)
-        with self._lock:
-            if self.jobs.get(basket_id, {}).get("running"):
-                raise Refused("A scan of this basket is running already")
-            self.jobs[basket_id] = {"running": True, "step": "Waiting for another scan", "error": ""}
-        threading.Thread(target=self._run, args=(basket, r), daemon=True).start()
+        self._begin(basket, lambda step: self.scan(basket, r, step))
 
-    def _run(self, basket: dict[str, Any], r: Rules) -> None:
+    def start_check(self, basket_id: int, symbol: str) -> None:
+        """Only the check of one stock of the basket, with today's news and price."""
+        basket = self.store.basket(basket_id)
+        assert basket
+        if symbol not in self.store.assets(basket_id):
+            raise Refused(f"{symbol} is not in this basket")
+        self._begin(basket, lambda step: self.check_one(basket, symbol, step))
+
+    def _begin(self, basket: dict[str, Any], what: Callable[[Step], None]) -> None:
+        i = basket["id"]
+        with self._lock:
+            if self.jobs.get(i, {}).get("running"):
+                raise Refused("Claude is working on this basket already")
+            self.jobs[i] = {"running": True, "step": "Waiting for another scan", "error": ""}
+        threading.Thread(target=self.run, args=(basket, what), daemon=True).start()
+
+    def run(self, basket: dict[str, Any], what: Callable[[Step], None]) -> None:
         def step(text: str) -> None:
             self.jobs[basket["id"]] = {"running": True, "step": text, "error": ""}
             if not text.startswith(("Read ", "Claude checked")):  # progress, not a step
@@ -240,86 +349,142 @@ class Finder:
 
         error = ""
         try:
-            with self._one_at_a_time:
-                if r.from_bio:
-                    r = self.from_bio(basket, r, list(self.held(basket).values()), step)
-                market = self.read(basket, r, step)
-            if market.bio:
-                self.take_out(market, step)
-            fits = Basket({s: self.sector(market, s) for s in market.assets}, r.stocks)
-            size = min(LONG, max(SHORT, math.ceil(SPARE * fits.places)))
-            chosen = {x.symbol for x in shortlist(market.rows, fits, market.moves, size, market.against())}
-            could_buy = [x for x in market.rows if x.symbol in chosen or x.own]
-            self.check_all(basket, market, could_buy, step)
-            made = plan.propose(
-                market.holdings(),
-                could_buy,
-                market.moves,
-                market.against(),
-                market.cash,
-                market.value,
-                plan.Bounds(r.stocks, r.max_share, r.max_sector, r.min_cash),
-            )
-            scan = self.scan(market, made)
-            i = self.store.save_scan(basket["id"], scan)
-            step("Claude compares all of them")
-            try:
-                scan["comparison"] = self.compare(market, made, could_buy)
-            except Exception as e:
-                log.warning("%s: no comparison: %s", basket["name"], e)
-                scan["comparison_error"] = str(e)
-            self.store.save_scan(basket["id"], scan, i)
-            self.tell(basket["name"], market, made)
+            what(step)
         except Exception as e:
-            log.exception("the scan of basket %s", basket["id"])
+            log.exception("Claude's work on basket %s", basket["id"])
             error = str(e) or repr(e)
         self.jobs[basket["id"]] = {"running": False, "step": "", "error": error}
 
-    @staticmethod
-    def sector(market: Market, symbol: str) -> str:
-        return market.by[symbol].sector if symbol in market.by else ""
+    def scan(self, basket: dict[str, Any], r: Rules, step: Step) -> None:
+        with self._one_at_a_time:
+            rates = self.rates(basket)
+            if r.from_bio:
+                r = self.from_bio(basket, r, rates, list(self.held(basket).values()), step)
+            market = self.read(basket, r, rates, step)
+        if basket["bio"]:
+            self.take_out(market, step)
+        fits = Basket({s: market.sector(s) for s in market.held}, r.stocks)
+        size = min(LONG, max(SHORT, math.ceil(SPARE * fits.places)))
+        chosen = {x.symbol for x in shortlist(market.rows, fits, market.moves, size, market.against())}
+        could_buy = [x for x in market.rows if x.symbol in chosen or x.own]
+        self.check_all(market, [*sorted(market.held), *(x.symbol for x in could_buy)], step)
+        step("Claude compares them and says how much of the basket each deserves")
+        compared, failed = None, ""
+        try:
+            compared = self.compare(market, r, could_buy)
+            market.shares = {x["symbol"]: x for x in compared["shares"]}
+        except Exception as e:
+            log.warning("%s: no comparison: %s", basket["name"], e)
+            failed = str(e)
 
-    @staticmethod
-    def tell(name: str, market: Market, made: plan.Plan) -> None:
+        cases = {s: market.case(s) for s in [*market.held, *(x.symbol for x in could_buy)]}
+        gone = {s for s in market.held if cases[s].verdict == "broken" and cases[s].proven()}
+        fits = Basket({s: market.sector(s) for s in market.held - gone}, r.stocks)
+        could_buy.sort(key=lambda x: (-(cases[x.symbol].share or 0), -(x.score or 0), x.symbol))
+        picks = [x.symbol for x in pick(could_buy, fits, market.moves, market.against())]
+        self.keep(market, cases, picks, step)
+        saved = {**market.about, "comparison": compared, "comparison_error": failed}
+        saved["checked"] = len(market.answers)
+        saved["volatility"] = self.volatility(market, r)
+        saved["stocks"] = [self.shown(market, x) for x in market.rows]
+        self.store.save_scan(basket["id"], saved)
         for s, why in market.foreign.items():
-            log.info("%s: %s left out, not for this basket: %s", name, s, why)
-        for s, o in (market.opinions | market.checks).items():
-            log.info("%s: Claude on %s, %s: %s", name, s, o["verdict"], o["summary"])
-        for x in made.lines:
-            log.info("%s: plan for %s, %s: %s", name, x.symbol, x.verdict, x.reason)
-        log.info("%s: scan finished, %s stocks in the plan", name, len(made.lines))
+            log.info("%s: %s left out, not for this basket: %s", basket["name"], s, why)
+        for s, o in market.answers.items():
+            log.info("%s: Claude on %s, %s: %s", basket["name"], s, o["verdict"], o["summary"])
+        log.info("%s: scan finished, %s new stocks picked", basket["name"], len(picks))
+
+    def keep(self, market: Market, cases: dict[str, Case], picks: list[str], step: Step) -> None:
+        """Saves the case of what is in the basket and of the picks, which are followed from now on. What an earlier scan put there and this one
+        didn't pick goes out again."""
+        i, home = market.basket["id"], currencies()[market.basket["currency"]]
+        # the basket may have changed while the scan ran
+        known, bought = self.store.assets(i), {e.symbol for e in self.store.events(i) if e.symbol}
+        for s in picks:
+            if s in market.own:
+                continue
+            own = own_symbol(home, m := market.market(s), s.removesuffix(m.suffix))
+            market.own[s] = own
+            if own not in known:
+                self.store.add_asset(
+                    i, Asset(own, market.by[s].name, script=stock_script(home, "yahoo", own)), market.today
+                )
+                cases[s] = replace(cases[s], found=True)
+        for s, own in list(market.own.items()):
+            old = market.cases.get(s)
+            if (
+                old
+                and old.found
+                and old.by != "you"
+                and s not in picks
+                and own in known
+                and own not in bought
+            ):
+                self.store.delete_asset(i, own)
+                del market.own[s]
+        there = self.store.assets(i)
+        self.store.save_cases(
+            i, {own: cases[s] for s, own in market.own.items() if s in cases and own in there}
+        )
+        step("Fetching the prices of what is followed")
+        prices.refresh(self.store, i)
+
+    def volatility(self, market: Market, r: Rules) -> dict[str, float | None]:
+        """Of the basket, in % a year: as it is, and after all that is to do now."""
+        lines = today.now(self.store, market.basket, r.model_dump())["lines"]
+        of = {own: s for s, own in market.own.items()}
+        out = {}
+        for k in ("now", "after"):
+            shares = {of.get(x["symbol"], ""): x[f"share_{k}"] for x in lines}
+            known = None not in shares.values()
+            out[k] = (
+                plan.basket_volatility({s: x / 100 for s, x in shares.items()}, market.moves)
+                if known
+                else None
+            )
+        return out
 
     @staticmethod
-    def scan(market: Market, made: plan.Plan) -> dict[str, Any]:
-        """As it is saved."""
-        own = {s: a["symbol"] for s, a in market.assets.items()}
-
-        def said(s: str) -> dict[str, Any]:
-            r = market.by.get(s)
-            return {
-                "opinion": market.opinions.get(s) or market.checks.get(s),
-                "opinion_error": market.errors.get(s, ""),
-                "angles": r.angles if r else [],
-            }
-
+    def shown(market: Market, r: Row) -> dict[str, Any]:
+        """A stock of the scan, as it is saved."""
+        size = market.shares.get(r.symbol)
         return {
-            **market.about,
-            "checked": len(market.opinions) + len(market.checks),
-            "to_buy": sum(x.amount or 0 for x in made.lines if x.verdict in ("buy", "more")),
-            "plan": [{**asdict(x), "held_as": own.get(x.symbol, ""), **said(x.symbol)} for x in made.lines],
-            "now": asdict(made.now),
-            "after": asdict(made.after),
-            "comparison": None,
-            "comparison_error": "",
-            "stocks": [
-                {
-                    **asdict(r),
-                    **said(r.symbol),
-                    "results_expected": market.found[r.symbol].figures.get("results_expected"),
-                }
-                for r in market.rows
-            ],
+            **asdict(r),
+            "currency": market.found[r.symbol].figures["currency"],
+            "own": market.own.get(r.symbol, ""),
+            "opinion": market.answers.get(r.symbol),
+            "opinion_error": market.errors.get(r.symbol, ""),
+            "share": size["share"] if size else None,
+            "share_why": size["why"] if size else "",
         }
+
+    def check_one(self, basket: dict[str, Any], symbol: str, step: Step) -> None:
+        home = currencies()[basket["currency"]]
+        s, c = yahoo_symbol(home, symbol), place(home, symbol)[0]
+        with self._one_at_a_time:
+            step(f"Reading {symbol}")
+            rates = self.rates(basket, [c.code])
+            found = yahoo.candidates(c, [s], lambda _: None)
+        market = self.market(basket, rates, found, only=symbol)
+        # alone it can't be compared with others: its scores are those of the last scan
+        last = next(
+            (x for x in (self.last_scan(basket["id"]) or {"stocks": []})["stocks"] if x["symbol"] == s), None
+        )
+        for r in market.rows:
+            r.scores, r.score = (last["scores"], last["score"]) if last else (dict.fromkeys(r.scores), None)
+        self.check_all(market, [s], step)
+        if s in market.errors:
+            raise RuntimeError(market.errors[s])
+        self.store.save_cases(basket["id"], {symbol: market.case(s)})
+
+    def last_scan(self, basket_id: int) -> dict[str, Any] | None:
+        x = self.store.last_scan(basket_id)
+        return x if x and x.get("format") == FORMAT else None
+
+    @staticmethod
+    def rates(basket: dict[str, Any], codes: Sequence[str] = ()) -> dict[str, float]:
+        """Of every market that the basket buys in."""
+        return {m: yahoo.rate(m, basket["currency"]) for m in codes or basket["markets"]}
 
     def ask(
         self, prompt: str, system: str, schema: dict[str, Any], search: bool
@@ -335,25 +500,30 @@ class Finder:
         return {x["symbol"]: f"{known[x['symbol']].name or 'name unknown'} ({x['symbol']})" for x in rows}
 
     def from_bio(
-        self, basket: dict[str, Any], r: Rules, held: list[str], step: Callable[[str], None]
+        self, basket: dict[str, Any], r: Rules, rates: dict[str, float], held: list[str], step: Step
     ) -> Rules:
-        """Claude's filters for the bio and what is held, tried on the market until enough companies pass, and saved."""
-        made_for = mark(basket["bio"], held)
+        """Claude's filters for the bio, the strategy and what is held, tried on the markets until enough companies pass, and saved."""
+        how = strategy.words(self.store.strategy(basket["id"]))
+        made_for = mark(basket["bio"], how, basket["markets"], held)
         if r.made_for == made_for:
             return r
-        c = currencies()[basket["currency"]]
+        places = [markets()[m] for m in basket["markets"]]
         about = {k: text for k, (_, text) in yahoo.FIELDS.items()}
-        step("Claude reads the bio and what you hold")
+        step("Claude reads the bio, the strategy and what you hold")
         best: tuple[int, Rules] | None = None
         tried: list[tuple[dict[str, Any], str]] = []
         for _ in range(TRIES):
-            asked = rules.prompt(basket["bio"], held, c.market, c.code, about, yahoo.industries(), tried)
+            where = "; ".join(c.market for c in places)
+            asked = rules.prompt(
+                basket["bio"], how, held, where, basket["currency"], about, yahoo.industries(), tried
+            )
             answer = rules.QUESTION.put(self.ask, asked)
             angles, wrong, passed = [], [], set[str]()
             for x in rules.usable(answer):
                 angle = Angle(**x)
                 try:
-                    passed |= set(yahoo.screen(c, *angle.asked_of_yahoo())[1])
+                    for c in places:
+                        passed |= set(yahoo.screen(c, *angle.asked_of_yahoo(rates[c.code]))[1])
                     angles.append(angle)
                 except Refused as e:  # a figure or sector that doesn't exist
                     wrong.append(f"{angle.name}: {e}")
@@ -371,7 +541,7 @@ class Finder:
         self.store.save_rules(basket["id"], best[1].model_dump())
         return best[1]
 
-    def take_out(self, market: Market, step: Callable[[str], None]) -> None:
+    def take_out(self, market: Market, step: Step) -> None:
         """Fills `market.foreign` from the best new stocks. A failure loses nothing: the shortlist is still checked."""
         best = [r.symbol for r in in_turns(market.rows)[:BEST]]
         if not best:
@@ -386,11 +556,11 @@ class Finder:
             }
             for s in best
         ]
-        held = [f"{market.names[s]} ({s})" for s in market.assets]
+        held = [f"{market.names[s]} ({s})" for s in market.held]
 
         def one(some: list[dict[str, Any]]) -> None:
             try:
-                answer = belongs.QUESTION.put(self.ask, belongs.prompt(market.bio, held, some))
+                answer = belongs.QUESTION.put(self.ask, belongs.prompt(market.basket["bio"], held, some))
                 asked = {x["symbol"] for x in some}
                 market.foreign |= {s: why for s, why in belongs.left_out(answer).items() if s in asked}
             except Exception as e:
@@ -400,63 +570,109 @@ class Finder:
         with ThreadPoolExecutor(AT_ONCE) as pool:
             list(pool.map(one, [told[i : i + TOGETHER] for i in range(0, len(told), TOGETHER)]))
 
-    def read(self, basket: dict[str, Any], r: Rules, step: Callable[[str], None]) -> Market:
-        c, today = currencies()[basket["currency"]], currencies()[basket["currency"]].today()
-        events, prices = self.store.events(basket["id"]), self.store.prices(basket["id"])
-        now = overview.summary(events, prices, {}, today)
-        known = self.store.assets(basket["id"])
-        rows, _ = overview.assets(events, prices, today)
-        held = {yahoo_symbol(c, x["symbol"]): x for x in rows}
+    def market(
+        self,
+        basket: dict[str, Any],
+        rates: dict[str, float],
+        found: list[Candidate],
+        about: dict[str, Any] | None = None,
+        only: str = "",
+    ) -> Market:
+        """What was read, scored, beside what the basket has: all of it, or `only` one stock."""
+        i, home = basket["id"], currencies()[basket["currency"]]
+        events, known, cases = self.store.events(i), self.store.assets(i), self.store.cases(i)
+        rows, _ = overview.assets(events, self.store.prices(i), home.today())
+        held = {yahoo_symbol(home, x["symbol"]) for x in rows if only in ("", x["symbol"])}
         ever = {e.symbol for e in events if e.kind == "buy"}
-        own = {yahoo_symbol(c, s): s for s in known if s not in ever}
+        # what was sold comes back only through a search
+        own = {yahoo_symbol(home, s): s for s in known if only in ("", s)}
+        own = {s: name for s, name in own.items() if only or s in held or name not in ever}
+        how = self.store.strategy(i)
+        weights = {k: how[k] for k in strategy.COUNTS}
+        return Market(
+            about=about or {},
+            basket=basket,
+            strategy=how,
+            own=own,
+            names={s: known[name].name or name for s, name in own.items()},
+            held=held,
+            notes={
+                s: [e.note for e in events if e.kind == "buy" and e.symbol == own[s] and e.note] for s in held
+            },
+            cases={s: cases[name] for s, name in own.items() if name in cases},
+            rates=rates,
+            found={x.symbol: x for x in found},
+            rows=score(found, held, own.keys() - held, weights),
+            today=home.today(),
+        )
 
-        step(f"Screening {c.market}")
-        angles: dict[str, list[str]] = {}
-        about_angles = []
+    def read(self, basket: dict[str, Any], r: Rules, rates: dict[str, float], step: Step) -> Market:
+        home = currencies()[basket["currency"]]
+        mine = self.market(basket, rates, [])
+        places = [markets()[m] for m in basket["markets"]]
+        places.sort(key=lambda c: (c is not home, c.code != "USD"))
+        taken = {plain(name) for name in mine.names.values()} - {""}
+        angles: dict[str, set[str]] = {}
+        about_angles, lists = [], []
+        of: dict[str, Currency] = {}  # the market of each stock
         for a in r.angles:
-            total, symbols = yahoo.screen(c, *a.asked_of_yahoo())
-            angles[a.name] = [*angles.get(a.name, []), *symbols]
-            about_angles.append({**a.model_dump(), "passed": total})
-        screened = share_out(list(angles.values()), yahoo.MOST)
-        if not screened and not held and not own:
+            passed = 0
+            for c in places:
+                step(f"Screening {c.market}")
+                total, found = yahoo.screen(c, *a.asked_of_yahoo(rates[c.code]))
+                passed += total
+                of |= {s: c for s in found if s not in of}
+                angles.setdefault(a.name, set()).update(found)
+                lists.append(list(found.items()))
+            about_angles.append({**a.model_dump(), "passed": passed})
+        # a company listed in several markets is read once: in the home one first, then in the US
+        company: dict[str, str] = {}
+        for s, name in sorted((x for some in lists for x in some), key=lambda x: places.index(of[x[0]])):
+            company.setdefault(plain(name) or s, s)
+        single = set(company.values())
+        screened = share_out(
+            [[s for s, name in some if s in single and plain(name) not in taken] for some in lists],
+            yahoo.MOST,
+        )
+        if not screened and not mine.own:
             raise Refused("No stock passes these filters. Loosen one")
         # the basket's own are scored too, whether or not they pass; only stocks can be known to Yahoo
-        mine = {**{s: x["symbol"] for s, x in held.items()}, **own}
-        extra = [s for s, name in mine.items() if s not in screened and known[name].kind.lower() == "stock"]
-        wanted = [*screened, *extra]
+        kinds = self.store.assets(basket["id"])
+        extra = [s for s, name in mine.own.items() if kinds[name].kind.lower() == "stock"]
+        of |= {s: mine.market(s) for s in extra}
+        rates |= {
+            c.code: yahoo.rate(c.code, home.code) for c in map(mine.market, mine.own) if c.code not in rates
+        }
+        wanted = list(dict.fromkeys([*screened, *extra]))
         step(f"Reading {len(wanted)} companies")
-        found = (
-            yahoo.candidates(c, wanted, lambda n: step(f"Read {n} of {len(wanted)} companies"))
-            if wanted
-            else []
-        )
+        read: list[Candidate] = []
+        for c in {of[s].code: of[s] for s in wanted}.values():
+            some, before = [s for s in wanted if of[s] is c], len(read)
+            read += yahoo.candidates(
+                c,
+                some,
+                lambda n, before=before: step(f"Read {before + n} of {len(wanted)} companies"),  # type: ignore[misc]
+            )
         # a refusal must not look like a poor market
-        if len([x for x in found if x.closes and x.symbol in screened]) * 2 < len(screened):
+        if len([x for x in read if x.closes and x.symbol in screened]) * 2 < len(screened):
             raise RuntimeError(
-                f"Yahoo gave data for only {len(found)} of {len(wanted)} companies. Try again later"
+                f"Yahoo gave data for only {len(read)} of {len(wanted)} companies. Try again later"
             )
         try:
             compared = yahoo.index_closes([i["symbol"] for i in basket["indexes"]])
-        except Exception as e:  # only for a figure beside the plan
+        except Exception as e:  # only for a figure beside the others
             log.warning("no prices of the indexes: %r", e)
             compared = {}
-
-        scored = score(found, held.keys(), own.keys(), Limits(c.min_turnover), today)
-        for x in scored:
-            x.angles = [name for name, symbols in angles.items() if x.symbol in symbols]
-        read = {x.symbol for x in found}
         about = {
+            "format": FORMAT,
             "at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "day": str(today),
-            "book": book(events),
+            "day": str(home.today()),
             "rules": r.model_dump(),
+            "strategy": mine.strategy,
             "angles": about_angles,
-            "read": len(found),
-            "cash": now["cash"],
-            "value": now["value"],
-            "unpriced": [x["symbol"] for x in rows if x["value"] is None],
+            "read": len(read),
             "bio_error": "",
-            "not_compared": [name for s, name in mine.items() if s not in read],
+            "not_compared": [name for s, name in mine.own.items() if s not in {x.symbol for x in read}],
             "indexes": [
                 {
                     "name": i["name"],
@@ -465,42 +681,29 @@ class Finder:
                 for i in basket["indexes"]
             ],
         }
-        return Market(
-            about=about,
-            bio=basket["bio"],
-            names={s: known[name].name or name for s, name in mine.items()},
-            assets=held,
-            notes={
-                s: [e.note for e in events if e.kind == "buy" and e.symbol == x["symbol"] and e.note]
-                for s, x in held.items()
-            },
-            cash=now["cash"],
-            value=now["value"],
-            rules=r,
-            found={x.symbol: x for x in found},
-            rows=scored,
-        )
+        market = self.market(basket, rates, read, about)
+        for x in market.rows:
+            x.angles = [name for name, symbols in angles.items() if x.symbol in symbols]
+        return market
 
-    def check_all(
-        self, basket: dict[str, Any], market: Market, could_buy: list[Row], step: Callable[[str], None]
-    ) -> None:
-        """Each stock once, on the web: does something speak against buying it, or does the reason for holding it still stand?"""
-        todo = [*market.assets, *(r.symbol for r in could_buy)]
+    def check_all(self, market: Market, todo: list[str], step: Step) -> None:
+        """Each stock once, on the web: does something speak against buying it, or does the reason for holding it still stand? And at which prices to act."""
         ready, count = 0, threading.Lock()
-        home, day = currencies()[basket["currency"]], market.about["day"]
+        bio, day = market.basket["bio"], str(market.today)
         step(f"Claude checks {len(todo)} stocks: {', '.join(todo)}")
 
         def one(s: str) -> None:
             nonlocal ready
-            told = market.told(s)  # these search the web: never amounts
+            told, where = market.told(s), market.market(s).market  # these search the web: never amounts
             try:
-                if s in market.assets:
-                    where = place(home, market.assets[s]["symbol"])[0].market
-                    asked = holding.prompt(told, market.notes[s], market.bio, where, day)
-                    market.checks[s] = holding.QUESTION.put(self.ask, asked)
+                if s in market.held:
+                    asked = holding.prompt(
+                        told, market.notes[s], market.before(s), bio, market.how, where, day
+                    )
+                    market.answers[s] = holding.QUESTION.put(self.ask, asked)
                 else:
-                    asked = opinion.prompt(told, market.bio, home.market, day)
-                    market.opinions[s] = opinion.QUESTION.put(self.ask, asked)
+                    asked = opinion.prompt(told, bio, market.how, where, day)
+                    market.answers[s] = opinion.QUESTION.put(self.ask, asked)
             except Exception as e:
                 log.warning("no answer on %s: %s", s, e)
                 market.errors[s] = str(e)
@@ -511,25 +714,22 @@ class Finder:
         with ThreadPoolExecutor(AT_ONCE) as pool:
             list(pool.map(one, todo))
 
-    def compare(self, market: Market, made: plan.Plan, could_buy: list[Row]) -> dict[str, Any]:
-        verdicts = {x.symbol: x.verdict for x in made.lines}
-        skipped = market.against()
-        new = [r.symbol for r in could_buy if r.symbol not in skipped]
-        both = [*market.assets, *new]
-        if len(both) < 2:
-            raise RuntimeError("There are not two stocks to compare")
+    def compare(self, market: Market, r: Rules, could_buy: list[Row]) -> dict[str, Any]:
+        new = [x.symbol for x in could_buy if x.symbol not in market.against()]
+        both = [*sorted(market.held), *new]
+        if not both:
+            raise RuntimeError("There is no stock to compare")
         told = []
         for s in both:
-            answer = market.checks.get(s) or market.opinions.get(s)
+            answer = market.answers.get(s)
             told.append(
                 {
                     **market.told(s),
-                    "held": s in market.assets,
+                    "held": s in market.held,
                     "found_by": market.by[s].angles if s in market.by else [],
                     "check": {k: v for k, v in answer.items() if k not in ("sources", "version")}
                     if answer
                     else "not checked",
-                    "plan": verdicts.get(s, "not picked"),
                 }
             )
         alike = []
@@ -540,8 +740,28 @@ class Finder:
                 if x is not None and x > ALIKE:
                     alike.append((x, f"{a} and {b} {x:.2f}"))
         pairs = [text for _, text in sorted(alike, reverse=True)[:20]]
-        answer = comparison.QUESTION.put(self.ask, comparison.prompt(market.bio, told, pairs))
-        return comparison.usable(answer, set(market.assets), set(new))
+        limits = {
+            "stocks": r.stocks,
+            "most_in_one_stock_percent": r.max_share,
+            "most_in_one_sector_percent": r.max_sector,
+            "cash_to_keep_percent": r.min_cash,
+        }
+        asked = comparison.prompt(market.basket["bio"], market.how, limits, told, pairs)
+        answer = comparison.QUESTION.put(self.ask, asked)
+        return comparison.usable(answer, market.held, set(new))
+
+
+# in a company's name, and different from one market's list to the other's
+FORMS = set(
+    "plc inc incorporated corp corporation co company ltd limited se ag sa nv spa adr the public".split()
+)
+
+
+def plain(name: str) -> str:
+    """A company's name without its legal form: Apple Inc. and Apple are one company, and N.V. is NV."""
+    text = re.sub(r"\bclass \w\b", " ", name.lower().replace(".", ""))
+    words = re.sub(r"[^\w ]", " ", text).split()
+    return " ".join(w for w in words if w not in FORMS) or " ".join(words)
 
 
 def share_out(lists: list[list[str]], most: int) -> list[str]:

@@ -1,6 +1,7 @@
 label: Euro
-market: Germany, Xetra  # where Revolut buys European shares: ASML is ASME there
+market: Germany, Xetra  # ASML is ASME there
 timezone: Europe/Berlin
+hours: ["09:00", "17:30"]  # of trading, there
 suffix: .DE
 only_market: true  # its stocks can be bought by any basket, but no basket is kept in it
 indexes:

@@ -1,12 +1,15 @@
 import { Box, Button, Typography } from '@mui/material';
 import { useState } from 'react';
-import { day, money, qty, ticker, type Basket, type BasketEvent, type BioChange } from '../api';
+import { day, money, qty, ticker, type Basket, type BasketEvent } from '../api';
 import { DataTable, Section } from '../ui';
 import { EventDialog } from './dialogs';
 
+type Entry = Basket['changelog'][number];
+
 /** What happened, in words. */
-export function told(e: BasketEvent | BioChange, currency: string): string {
+export function told(e: Entry, currency: string): string {
   if (e.type === 'bio') return `Bio: ${e.bio || 'none'}`;
+  if (e.type === 'strategy') return `Strategy: ${e.strategy}`;
   const amount = money(e.amount, currency);
   const s = ticker(e.symbol);
   switch (e.kind) {
@@ -26,8 +29,8 @@ export function told(e: BasketEvent | BioChange, currency: string): string {
 }
 
 /** The line to type into Wealth Atlas, where this basket is one asset. Null when it isn't about capital. */
-export function atlasLine(e: BasketEvent | BioChange, currency: string): string | null {
-  if (e.type === 'bio' || e.units === undefined) return null;
+export function atlasLine(e: Entry, currency: string): string | null {
+  if (e.type !== 'event' || e.units === undefined) return null;
   if (e.units === null) return 'Wealth Atlas: units unknown until every stock has a price';
   const line = `Wealth Atlas: ${e.units < 0 ? 'Sell' : 'Buy'} ${qty(Math.abs(e.units))} units, ${money(e.amount, currency)}`;
   return e.final ? line : `${line}. The units can still change until the market has closed`;

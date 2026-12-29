@@ -27,6 +27,7 @@ is almost always on, but can be offline for 20-30 minutes.
 | Markets | Where it buys: any of London, the US, Germany and India, whatever its currency. Prices are converted. The user's ISA is at Revolut, in GBP, which buys ASML in Germany (`ASME`, seen in their app on 29 December 2026) |
 | Indexes | What it is compared with, chosen for each basket: up to 5 listed indexes, stocks or funds, or none, converted to the basket's currency |
 | Bio | Plain words: what it is after, how long to hold, what to avoid. This replaces a fixed "theme" |
+| Strategy | How it decides, set for each basket: how valuation, quality, growth, trend and news are weighed, when to sell, and the limits. The user writes it, Claude can draft it |
 | Capital | Money the user adds and takes out. Buys are paid from it; sales and dividends go back to it, to invest again or take out |
 | Stocks | Chosen by name from the lists of its markets. Quantity, cost, value, growth, share of the basket |
 | Growth | Of the basket, next to each of its indexes over the same time; of each asset; and how much each asset, sold ones too, contributed to it |
@@ -36,17 +37,22 @@ Example of a bio: *"Mid-size Indian manufacturers winning export orders. Hold 2 
 A theme is only a label. A bio is something Claude can follow, turn into screener filters, and check each stock against later.
 Editing it adds to the changelog and never rewrites the past.
 
-**Why each trade was made** is written with the trade and stays in the changelog. A review checks the asset against it. There are no separate fields for a sell price
-or a review date until alerts act on them: the app asks only for what it uses.
+**Why each trade was made** is written with the trade and stays in the changelog. A review checks the asset against it.
+
+**When to act** is kept for each stock: a price to buy at, one to sell under, a target, a day to look again, what would prove it wrong, and its share of the basket. Claude sets them by
+judgement, with no fixed formulas, and the user can set their own (the user's choice, 29 December 2026).
 
 ## What the app does
 
 1. **Baskets**: create them, add capital and assets, record buys and sells made at the broker, see growth and the changelog.
-2. **Watching**: check prices, news, results dates and holding time in the background, and send an alert to the phone when it is time to look at a sale or a purchase.
-3. **Finding**: one click. Claude reads the bio and what is held and sets a few searches, each from another angle. The app scores what they find together with the basket's own stocks.
-   Claude checks the best and what is held on the web, the app makes a plan for the whole basket (sell, trim, buy, hold, with amounts), and Claude compares them as advice. The user decides,
-   trades, and records it from the plan. From Claude Code the same results can be read and discussed, with skills and MCP tools.
-4. **Timing**: when to buy, from more advanced logic, news and seasons. Shown as information until it passes a test on past data.
+2. **What to do now**: the first page of a basket says what to sell, trim, look at and buy today, with amounts and why, worked out from prices, news checks and limits. This is not for decisions within
+   a day: a price that is reached asks for a look, with the news. What is new there is an alert, in the app and on the phone.
+3. **Finding**: one click. Claude reads bio and strategy and sets a few searches. The app scores what they find in all markets of the basket, with its own stocks. Claude checks
+   the best and what is held on the web, sets the prices to act at, and says how much of the basket each deserves. The app keeps the limits and turns it into amounts. The user decides, trades, and
+   records it. From Claude Code the same can be read and discussed, with skills and MCP tools.
+4. **Looking back**: whether the advice was worth following, on the days after it. To be built.
+
+The app works with any broker: it asks only whether parts of a share can be bought.
 
 ## Prices
 

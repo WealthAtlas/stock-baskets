@@ -6,18 +6,21 @@ import logging
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager, suppress
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from baskets.advisor import strategy as advice
 from baskets.business import overview, upload
+from baskets.business.case import BY_CLAUDE, set_by_user
 from baskets.business.changes import Refused, Short
-from baskets.technical import finder, logs, prices, scripts, settings, tools, yahoo
+from baskets.technical import finder, logs, news, prices, scripts, settings, today, tools, watch, yahoo
 from baskets.technical.config import (
     REPO,
     Currency,
@@ -37,6 +40,7 @@ from baskets.technical.store import Asset, Store, index_key
 
 log = logging.getLogger("baskets.server")
 REFRESH_S = 30 * 60
+LIMITS = ("stocks", "max_share", "max_sector", "min_cash", "part_shares")
 SLOW_MS = 3000  # a read that takes longer is logged
 WEALTH_ATLAS = (
     "https://wealthatlas.github.io",
@@ -55,6 +59,10 @@ class NewBasket(Body):
     markets: list[str] = []  # by their currency; none: those that the currency starts with
     # indexes, or any stocks or funds as a basket calls them; None: the currency's first
     indexes: list[str] | None = None
+
+
+class Phone(Body):
+    on: bool
 
 
 class BasketEdit(Body):
@@ -113,6 +121,34 @@ class EventEdit(Body):
     add_capital: bool = False
 
 
+class Strategy(Body):
+    """How a basket decides, and the limits. What is not given stays as it was."""
+
+    text: str | None = Field(default=None, max_length=5000)
+    value: int | None = Field(default=None, ge=0, le=3)  # how much each score counts
+    quality: int | None = Field(default=None, ge=0, le=3)
+    growth: int | None = Field(default=None, ge=0, le=3)
+    trend: int | None = Field(default=None, ge=0, le=3)
+    note: str = ""
+    stocks: int | None = None
+    max_share: float | None = None
+    max_sector: float | None = None
+    min_cash: float | None = None
+    part_shares: bool | None = None
+
+
+class CaseEdit(Body):
+    """The user's own prices in the basket's currency, day and share; or `claude`: its next check may set them again."""
+
+    claude: bool = False
+    buy_at: float | None = None
+    sell_below: float | None = None
+    sell_above: float | None = None
+    review: date | None = None
+    wrong_if: str = ""
+    share: float | None = None
+
+
 class Upload(Body):
     text: str = Field(max_length=2_000_000)
 
@@ -139,6 +175,15 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
                     await asyncio.to_thread(prices.refresh, store)
                 except Exception:
                     log.exception("the prices were not refreshed")
+                try:
+                    await asyncio.to_thread(watch.check, store)
+                    # after it, as Claude takes minutes; what it finds is told at once
+                    if changed := await asyncio.to_thread(
+                        news.read_all, store, find_stocks.ask, datetime.now(UTC)
+                    ):
+                        await asyncio.to_thread(watch.check, store, None, changed)
+                except Exception:
+                    log.exception("the baskets were not looked at for alerts")
             await asyncio.sleep(30)
 
     def read_lists() -> None:
@@ -229,7 +274,10 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
                 "error": fetch["error"] if events else "",
             }
 
-        return {**b, **x, "indexes": [about(i) for i in b["indexes"]]}
+        return {**b, **x, "indexes": [about(i) for i in b["indexes"]], "to_do": now(b)["to_do"]}
+
+    def now(b: dict[str, Any]) -> dict[str, Any]:
+        return today.now(store, b, finder.rules_of(store, b["id"]).model_dump())
 
     def index_prices(b: dict[str, Any]) -> dict[str, dict[date, float]]:
         """The closes of each one that the basket is compared with, by its symbol."""
@@ -326,11 +374,11 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     @api.get("/api/baskets/{basket_id}")
     def show(basket_id: int) -> dict[str, Any]:
         b, c = find(basket_id)
-        events, known, today = store.events(basket_id), store.assets(basket_id), c.today()
+        events, known, day = store.events(basket_id), store.assets(basket_id), c.today()
         closes, compared = store.prices(basket_id), index_prices(b)
-        rows, money = overview.assets(events, closes, today)
-        did = {x["symbol"]: x for x in overview.contributions(events, closes, today)}
-        units = overview.money_lines(events, closes, today)
+        rows, money = overview.assets(events, closes, day)
+        did = {x["symbol"]: x for x in overview.contributions(events, closes, day)}
+        units = overview.money_lines(events, closes, day)
         first_buy: dict[str, date] = {}
         for e in events:
             if e.kind == "buy":
@@ -350,16 +398,25 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             }
             for g in store.bios(basket_id)
         ]
+        log_rows += [
+            {
+                **g,
+                "type": "strategy",
+                "day": date.fromisoformat(g["day"]),
+                "strategy": advice.words(g["strategy"]),
+            }
+            for g in store.strategies(basket_id)
+        ]
         # the newest first; on one day, as recorded: the bio, then what the money was for
         log_rows.sort(key=lambda r: (r["day"], r["type"] == "event", r["id"]), reverse=True)
-        fetches = store.fetches(basket_id)
+        fetches, read = store.fetches(basket_id), store.news(basket_id)
 
         # markets close at different hours and holidays: only where all is of one market is a day behind already old
         one_market = (
             bool(compared) and set(compared) <= set(c.indexes) and all(place(c, s)[0] is c for s in known)
         )
         newest = max((d for x in compared.values() for d in x), default=date.min)
-        oldest = newest if one_market else today - timedelta(days=5)
+        oldest = newest if one_market else day - timedelta(days=5)
 
         def about(symbol: str) -> dict[str, Any]:
             """What is known of an asset beside its figures."""
@@ -374,13 +431,19 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
                 "price_old": bool(last and last < oldest),
                 "prices_at": got["at"],
                 "prices_error": got["error"],
+                "news": {k: read[symbol][k] for k in ("day", "error", "heard")} if symbol in read else None,
                 "prices_late": bool(known[symbol].script) and late(got["at"]),
             }
 
         held = {r["symbol"] for r in rows}
         return {
             **head(b, c),
-            "today": today,
+            "today": day,
+            "now": now(b),
+            "strategy": store.strategy(basket_id),
+            "limits": {
+                k: x for k, x in finder.rules_of(store, basket_id).model_dump().items() if k in LIMITS
+            },
             "assets": [{**about(r["symbol"]), **r} for r in rows],
             "others": [{**about(s), "sold": s in did} for s in known if s not in held],
             "cash_share": money["share"],
@@ -389,7 +452,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             ),
             "contributions": [{"name": known[s].name, **x} for s, x in did.items()],
             "jumps": overview.jumps(events, closes),
-            "chart": overview.chart(events, closes, compared, today),
+            "chart": overview.chart(events, closes, compared, day),
             "changelog": log_rows,
         }
 
@@ -404,6 +467,36 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         if {symbol for symbol, _ in compared or ()} - {i["symbol"] for i in b["indexes"]}:
             fetch(basket_id, "")  # only the indexes
         return {"ok": True}
+
+    @api.post("/api/baskets/{basket_id}/strategy")
+    def save_strategy(basket_id: int, x: Strategy) -> dict[str, bool]:
+        """The words and what counts are kept in the changelog; the limits are not."""
+        b, c = find(basket_id)
+        given = x.model_dump(exclude_none=True, exclude={"note"})
+        how = store.strategy(basket_id) | {k: v for k, v in given.items() if k not in LIMITS}
+        how["text"] = how["text"].strip()
+        if not any(how[k] for k in advice.COUNTS):
+            raise Refused("At least one of value, quality, growth and trend has to count")
+        rules = finder.rules_of(store, basket_id).model_dump() | {k: given[k] for k in LIMITS if k in given}
+        try:
+            rules = finder.Rules(**rules).model_dump()
+        except ValueError as e:
+            raise Refused(f"A limit can't be right: {e}") from None
+        store.save_rules(basket_id, rules)
+        store.save_strategy(basket_id, how, x.note, c.today())
+        return {"ok": True}
+
+    @api.post("/api/baskets/{basket_id}/strategy/draft")
+    def draft_strategy(basket_id: int) -> dict[str, Any]:
+        """Claude's proposal from the bio. Nothing is saved."""
+        b, _ = find(basket_id)
+        if not b["bio"]:
+            raise Refused("This basket has no bio. Write what it is after first")
+        asked = advice.prompt(b["name"], b["bio"], advice.words(store.strategy(basket_id)))
+        try:
+            return advice.QUESTION.put(find_stocks.ask, asked)
+        except RuntimeError as e:
+            raise HTTPException(502, str(e)) from None
 
     @api.delete("/api/baskets/{basket_id}")
     def delete_basket(basket_id: int) -> dict[str, bool]:
@@ -474,6 +567,27 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     def delete_asset(basket_id: int, symbol: str) -> dict[str, bool]:
         find(basket_id)
         store.delete_asset(basket_id, symbol)
+        return {"ok": True}
+
+    @api.post("/api/baskets/{basket_id}/assets/{symbol}/case")
+    def set_case(basket_id: int, symbol: str, x: CaseEdit) -> dict[str, bool]:
+        """At which prices and on which day to act, and how much of the basket it should get."""
+        _, c = find(basket_id)
+        if symbol not in store.assets(basket_id):
+            raise HTTPException(404, f"{symbol} is not in this basket")
+        old = store.cases(basket_id).get(symbol)
+        if x.claude:
+            if old:
+                store.save_cases(basket_id, {symbol: replace(old, by=BY_CLAUDE)})
+            return {"ok": True}
+        store.save_cases(basket_id, {symbol: set_by_user(old, c.today(), **x.model_dump(exclude={"claude"}))})
+        return {"ok": True}
+
+    @api.post("/api/baskets/{basket_id}/assets/{symbol}/check")
+    def check_stock(basket_id: int, symbol: str) -> dict[str, bool]:
+        """Claude looks at this one again, with today's news and price. It runs in the background."""
+        find(basket_id)
+        find_stocks.start_check(basket_id, symbol)
         return {"ok": True}
 
     @api.get("/api/baskets/{basket_id}/assets/{symbol}/chart")
@@ -581,17 +695,20 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     def show_finder(basket_id: int) -> dict[str, Any]:
         """The basket's rules, what they can be made of, how far a scan is, and the last one that finished."""
         _, c = find(basket_id)
-        last = store.last_scan(basket_id)
         return {
             "rules": finder.rules_of(store, basket_id).model_dump(),
             "fields": {k: about for k, (_, about) in yahoo.FIELDS.items()},
             "sectors": yahoo.sectors(),
             "industries": sorted(x for some in yahoo.industries().values() for x in some),
-            "job": find_stocks.jobs.get(basket_id, {"running": False, "step": "", "error": ""}),
-            "scan": last if last and "plan" in last else None,  # older ones have no plan
-            "stale": bool(last and last.get("book") != finder.book(store.events(basket_id))),
+            "job": show_job(basket_id),
+            "scan": find_stocks.last_scan(basket_id),
             "added": [yahoo_symbol(c, s) for s in store.assets(basket_id)],
         }
+
+    @api.get("/api/baskets/{basket_id}/job")
+    def show_job(basket_id: int) -> dict[str, Any]:
+        """How far Claude is with a scan or a check, or why the last one failed."""
+        return find_stocks.jobs.get(basket_id, {"running": False, "step": "", "error": ""})
 
     @api.post("/api/baskets/{basket_id}/find/rules")
     def save_rules(basket_id: int, x: finder.Rules) -> dict[str, bool]:
@@ -609,13 +726,15 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
     def add_found(basket_id: int, symbol: str) -> dict[str, Any]:
         """Puts a stock of the last scan into the basket, ready for a buy."""
         b, c = find(basket_id)
-        last = store.last_scan(basket_id) or {"stocks": []}
+        last = find_stocks.last_scan(basket_id) or {"stocks": []}
         x = next((x for x in last["stocks"] if x["symbol"] == symbol), None)
         if not x:
             raise HTTPException(404, f"{symbol} is not in the last scan")
-        if there := in_basket(basket_id, c, symbol):
+        market = markets()[x["currency"]]
+        own = own_symbol(c, market, symbol.removesuffix(market.suffix))
+        if there := in_basket(basket_id, c, own):
             raise Refused(f"{there} is already in this basket")
-        new = stock(b, symbol, x["name"])
+        new = stock(b, own, x["name"])
         store.add_asset(basket_id, new, c.today())
         return {"symbol": new.symbol, **fetch(basket_id, new.symbol)}
 
@@ -624,6 +743,42 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         c = currency_of(currency)
         found: dict[str, Any] = ask_yahoo(lambda: yahoo.figures(yahoo_symbol(c, symbol)))
         return found
+
+    # --- alerts
+
+    @api.get("/api/alerts")
+    def show_alerts(limit: int = 200) -> dict[str, Any]:
+        """The newest first, with what is still to do."""
+        rows = []
+        for b in store.baskets():
+            names = {s: a.name for s, a in store.assets(b["id"]).items()}
+            rows += [
+                {**asdict(a), "basket": b["name"], "name": names.get(a.symbol, "")}
+                for a in store.alerts(b["id"])
+            ]
+        rows.sort(key=lambda a: (a["at"], a["id"]), reverse=True)
+        return {
+            "rows": rows[:limit],
+            "checked": max(store.watched().values(), default=None),
+            "late": watch.late(store),
+            "phone": bool(watch.topic(store)),
+        }
+
+    @api.post("/api/phone")
+    def turn_phone(x: Phone) -> dict[str, bool]:
+        """Messages to the phone, on with a new topic or off."""
+        watch.turn(store, x.on)
+        return {"ok": True}
+
+    @api.post("/api/phone/test")
+    def test_phone() -> dict[str, bool]:
+        if not (to := watch.topic(store)):
+            raise Refused("Alerts to the phone are off")
+        try:
+            watch.send(to, "Stock Baskets", "This is a test. Alerts reach this phone.")
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"ntfy did not take the message: {e}") from None
+        return {"ok": True}
 
     # --- logs
 
@@ -665,6 +820,7 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
             "settings": now.model_dump(),
             "models": list(dict.fromkeys([*settings.MODELS, now.model])),
             "home": str(store.home),
+            "topic": watch.topic(store),
             "last_copy": copies[-1].stem.removeprefix("baskets-") if copies else None,
         }
 

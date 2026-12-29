@@ -71,7 +71,12 @@ def list_baskets() -> dict[str, Any]:
 @server.tool(annotations=READS)
 def get_basket(basket_id: int, with_chart: bool = False) -> dict[str, Any]:
     """One basket in full: assets held with cost, value, growth and share; `others` (added but not held); what each asset
-    contributed (`gain` in money, `points` of the basket's growth in percent; they add up to it); price problems; the changelog."""
+    contributed (`gain` in money, `points` of the basket's growth in percent; they add up to it); price problems; the changelog; the `strategy` and `limits`.
+    `now` is what to do today, worked out from today's prices: a line for each stock held or followed with
+    - `verdict`: sell (the reason is gone, with a source), trim (over a limit), look (something needs the user), more, buy, wait, hold, skip; reason, quantity and amount.
+    - `case`: Claude's last check, and the prices to act at (`buy_at`, `sell_below`, `sell_above`), `review` day, `wrong_if` and `share` of the basket. `by` says who set
+      them, `day` when. They are in the basket's currency, under `own` in the stock's.
+    `at_risk`: % of the basket lost if every held stock with a sell price fell to it; `no_sell_price` lists those without."""
     b = call("GET", f"/baskets/{basket_id}")
     if not with_chart:
         b.pop("chart")
@@ -93,61 +98,111 @@ def get_prices(basket_id: int, symbol: str) -> dict[str, Any]:
 
 @server.tool(annotations=READS)
 def get_scan(basket_id: int, others: int = 15) -> dict[str, Any]:
-    """The basket's rules, the fields a filter can use, how far a running scan is, and the last scan:
-    - `plan`: a line for each stock held or to buy, with verdict (sell, trim, look, more, buy, hold), reason, quantity, amount, share of the basket now and
-      after, score (0 to 100 against comparable stocks), the searches that found it (`angles`) and Claude's check (`opinion`). Null amounts: see the reason.
-    - `now` and `after`: how stable the basket is, in %, before and after the plan. `comparison`: Claude's advice on all of them side by side; it changes no plan.
-    - `others`: the best that are not in the plan, with why. `why_not`: how many were left out for each reason.
-    `stale`: trades or money were recorded since, so the plan is out of date. No scan with a plan: `scan` is null."""
+    """How far a running scan or check is (`job`), the fields a filter can use, and the last scan:
+    - `stocks`: those that Claude checked, with score (0 to 100 against comparable stocks), `opinion`, the `share` of the basket that it gives each and why.
+    - `others`: the best that were not checked. `why_not`: how many were left out for each reason.
+    - `comparison`: what Claude says of all of them side by side. `volatility`: of the basket, in % a year, now and after all that is to do.
+    What to do now is not here but in get_basket, under `now`. No scan: `scan` is null."""
     f = call("GET", f"/baskets/{basket_id}/find")
     if s := f["scan"]:
-        planned = {x["symbol"] for x in s["plan"]}
-        rest = [x for x in s.pop("stocks") if x["symbol"] not in planned]
-        s["others"] = [
-            {k: x[k] for k in ("symbol", "name", "sector", "score", "scores", "angles", "why_not", "opinion")}
-            for x in rest[:others]
-        ]
+        names = (
+            "symbol",
+            "own",
+            "name",
+            "sector",
+            "score",
+            "scores",
+            "angles",
+            "why_not",
+            "opinion",
+            "share",
+            "share_why",
+        )
+        rows = [{k: x[k] for k in names} for x in s["stocks"]]
+        s["stocks"] = [x for x in rows if x["opinion"]]
+        rest = [x for x in rows if not x["opinion"]]
+        s["others"] = rest[:others]
         s["why_not"] = dict(Counter(x["why_not"].split(":")[0] for x in rest))
     return dict(f)
 
 
 @server.tool(annotations=CHANGES)
-def set_rules(
+def set_strategy(
     basket_id: int,
+    why: str,
+    text: str | None = None,
+    value: int | None = None,
+    quality: int | None = None,
+    growth: int | None = None,
+    trend: int | None = None,
     stocks: int | None = None,
     max_share: float | None = None,
     max_sector: float | None = None,
     min_cash: float | None = None,
-    from_bio: bool | None = None,
+    part_shares: bool | None = None,
+) -> dict[str, Any]:
+    """How the basket decides; what isn't given stays as it was. `text` says in plain words how valuation, quality, growth, trend and news are weighed, when to
+    buy, sell and trim, and how long to hold. The four numbers say how much each score counts, 0 (not) to 3 (most). `stocks` is how many the basket should
+    hold; in % of the basket: `max_share` the most in one stock, `max_sector` in one sector, `min_cash` the cash to keep. `part_shares`: the broker sells parts of a share."""
+    body = {k: v for k, v in locals().items() if k not in ("basket_id", "why") and v is not None}
+    return dict(call("POST", f"/baskets/{basket_id}/strategy", {**body, "note": why}))
+
+
+@server.tool(annotations=CHANGES)
+def set_search(
+    basket_id: int,
+    from_bio: bool = False,
     filters: list[dict[str, Any]] | None = None,
     sectors: list[str] | None = None,
     industries: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Changes what a scan looks for; what isn't given stays as it was. `stocks` is how many the basket should hold. In % of the basket: `max_share` the most
-    in one stock, `max_sector` the most in one sector, `min_cash` the cash to keep.
-    Usually each scan gets its searches from the bio and what is held. Filters, sectors and industries given here replace them, all three together, as one
-    search, until `from_bio` is set to true. A filter is {"field": "pe", "min": 5, "max": 25}, with min, max or both; fields, units, sectors and
-    industries are in get_scan. A stock in one of the sectors or one of the industries passes."""
-    own = {"filters": filters, "sectors": sectors, "industries": industries}
-    given = {k: v for k, v in own.items() if v is not None}
-    if given and from_bio:
+    """Replaces the searches, which Claude otherwise makes from the bio and strategy, by one of the user's own, until `from_bio` is true again.
+    A filter is {"field": "pe", "min": 5, "max": 25}, with min, max or both; fields, units, sectors and industries are in get_scan. A stock in one of the
+    sectors or one of the industries passes."""
+    own = {"filters": filters or [], "sectors": sectors or [], "industries": industries or []}
+    if from_bio and any(own.values()):
         raise ToolError("Give filters, sectors and industries, or from_bio, not both")
-    body = {
-        "stocks": stocks,
-        "max_share": max_share,
-        "max_sector": max_sector,
-        "min_cash": min_cash,
-        "from_bio": False if given else from_bio,
-    }
-    body = {k: v for k, v in body.items() if v is not None}
-    return dict(call("POST", f"/baskets/{basket_id}/find/rules", body | given))
+    body: dict[str, Any] = {"from_bio": from_bio} | ({} if from_bio else own)
+    return dict(call("POST", f"/baskets/{basket_id}/find/rules", body))
 
 
 @server.tool(annotations=CHANGES)
 def start_scan(basket_id: int) -> dict[str, Any]:
-    """Turns the bio and what is held into a few searches, screens the market with each, scores what passes and the basket's own stocks, checks the best and
-    what is held on the web, and makes a plan for the whole basket. It runs in the app for some minutes: read it with get_scan."""
+    """Searches the markets of the basket, checks the best and what is held on the web, and says how much of the basket each deserves and at which prices to act. Its picks
+    are followed in the basket. It runs in the app for some minutes: see `job` in get_scan, then read `now` in get_basket."""
     return dict(call("POST", f"/baskets/{basket_id}/find/scan"))
+
+
+@server.tool(annotations=CHANGES)
+def check_stock(basket_id: int, symbol: str) -> dict[str, Any]:
+    """Has the app's Claude look at one stock of the basket again, with today's news and price. It takes a minute or two: see `job` in get_scan."""
+    return dict(call("POST", f"{asset_path(basket_id, symbol)}/check"))
+
+
+@server.tool(annotations=CHANGES)
+def set_case(
+    basket_id: int,
+    symbol: str,
+    buy_at: float | None = None,
+    sell_below: float | None = None,
+    sell_above: float | None = None,
+    review: str | None = None,
+    wrong_if: str = "",
+    share: float | None = None,
+    let_claude: bool = False,
+) -> dict[str, Any]:
+    """Sets what the user decided for one stock, in the basket's currency: all of it, so give also what stays. The app's Claude leaves it alone from then on, until
+    `let_claude`."""
+    body = {
+        "claude": let_claude,
+        "buy_at": buy_at,
+        "sell_below": sell_below,
+        "sell_above": sell_above,
+        "review": review,
+        "wrong_if": wrong_if,
+        "share": share,
+    }
+    return dict(call("POST", f"{asset_path(basket_id, symbol)}/case", body))
 
 
 @server.tool(annotations=CHANGES)

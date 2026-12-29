@@ -18,7 +18,7 @@ from typing import Any
 
 KEEP_DAYS = 14
 MAX_BODY = 20_000  # characters kept of a request or a response
-SOURCES = ("UI", "Claude", "Scans", "Prices", "Yahoo", "Backend")
+SOURCES = ("UI", "Claude", "Scans", "Prices", "Yahoo", "Alerts", "Backend")
 # which source a plain message belongs to, by the start of its logger's name
 _LOGGERS = {
     "baskets.claude": "Claude",
@@ -26,6 +26,8 @@ _LOGGERS = {
     "baskets.prices": "Prices",
     "baskets.stocks": "Yahoo",
     "baskets.yahoo": "Yahoo",
+    "baskets.watch": "Alerts",
+    "baskets.news": "Alerts",
     "yfinance": "Yahoo",
 }
 _log = logging.getLogger("baskets.calls")

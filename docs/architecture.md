@@ -1,6 +1,6 @@
 # Architecture
 
-How the code is built. When code and this file differ, the code wins and this file gets fixed. Alerts are still a design; everything else here is built.
+How the code is built. When code and this file differ, the code wins and this file gets fixed.
 
 ## The picture
 
@@ -27,7 +27,7 @@ Decide which part a change belongs to before writing it.
 
 | Part | Where | Does | May import |
 |---|---|---|---|
-| Business | `src/baskets/business/` | Growth, holdings, contributions, uploaded prices, scoring and picking stocks, the plan of a basket, alert rules | Itself, `advisor` |
+| Business | `src/baskets/business/` | Growth, holdings, contributions, uploaded prices, scoring stocks, the case of each and what to do now | Itself, `advisor` |
 | Claude's questions | `src/baskets/advisor/` | One file per question: instructions, data, shape of the answer | Itself |
 | Technical | `src/baskets/technical/` | Database, price scripts, Yahoo's screener, Claude's tools, Claude CLI, web server | Everything |
 | UI | `web/src/` | Pages draw what the server sends. No figure is worked out in TypeScript | |
@@ -48,19 +48,23 @@ subject: a second one gets its own file and a row here.
 | Tables, saving, backups, a new version of the database | | `store` |
 | Prices: when asked, running a script, a template | `upload` | `prices`, `scripts`, `configs/scripts/` |
 | A scan: searches, order of the steps | `ranking` (score, shortlist, pick) | `finder`, `yahoo` |
-| What to sell, trim and buy, amounts, limits, how stable a basket is | `plan` | `finder` |
+| The prices and day to act at: what is allowed, reached, kept | `case` | `store` |
+| What to do now: sell, trim, buy, amounts, limits | `plan` | `today` |
 | What Claude is asked | `advisor/` (one file per question) | `claude` (how it is run) |
 | Stock names while typing | | `stocks` |
 | A currency, its market and indexes | | `configs/currencies/`, `config` |
+| Alerts: what is new; when to look, the phone | `alerts` | `watch` |
+| The daily news of what is held | `case` (`hear`) | `news` |
 | A setting | | `settings` |
 | Logs | | `logs`, then its routes in `server` |
 | A tool for Claude Code | | `tools`, a route in `server`, `.claude/skills/` |
 
 | Page or piece | In `web/src/` |
 |---|---|
-| Dashboard; list of baskets; one basket; one stock; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Logs`, `Settings` |
-| The "Find stocks" tab; the changelog of a basket or a stock | `pages/Find`; `pages/Changelog` |
-| Forms | `pages/dialogs`, `StockPicker` |
+| Dashboard; list of baskets; one basket; one stock; alerts; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Alerts`, `Logs`, `Settings` |
+| The tabs of a basket: what to do now; scans; how it did; the changelog, of a stock too | `pages/Now`; `Find`; `Results`; `Changelog` |
+| What Claude found, and how far it is | `pages/Check` |
+| Forms | `pages/dialogs`, `StrategyDialog`, `CaseDialog`, `StockPicker` |
 | Routes; sidebar; colours and type; charts; shared pieces | `App`; `Layout`; `theme`; `Chart`; `ui` |
 | Server types, calls, number formats; errors in the page, sent to the logs | `api`; `log` |
 
@@ -137,68 +141,78 @@ exports.getPrices = async (from, to) => ({
 - A script that was wrong: correct it, then "Fetch all again" replaces everything it gave, and keeps uploaded prices.
 - **A script that divides old prices by later splits, as Yahoo does, must multiply them back.** The template does.
 
-## Finding stocks
+## Strategy, cases and what to do now
 
-A scan searches only the home market of the basket's currency, for now (`plan.md`).
+The user's choice (29 December 2026): **no fixed percentages or formulas for when to buy, when to sell and how much**. Claude judges them for each stock; code gives it the figures,
+refuses what can't be right, keeps the user's limits and watches. Not intraday: a price that is reached is a reason to look at the news, never a sale by itself.
 
-The "Find stocks" tab of a basket, one button. `technical/finder.py` runs a scan in the background, `business/ranking.py` scores and picks, `business/plan.py` says what to do.
+- **Strategy** (table `strategies`, every version): words on how valuation, quality, growth, trend and news are weighed, and how much each score counts, 0 to 3.
+  The user writes it, or has Claude draft it from the bio (`advisor/strategy.py`; saves nothing). Every question to Claude hears it. The limits are with the scan's rules (table `rules`).
+- **Case** (table `cases`, every version, the last one counts; `business/case.py`): what Claude found on one stock, its share of the basket, the price to buy at, to sell under, the
+  target, the day to look again, and what would prove it wrong. Kept in the basket's currency, with the exchange rate of that day for the price in the stock's own.
+  So a sell price of a foreign stock has the currency's moves in it.
+- **Refused and noted in the case** (`checked`): a sell price not under the price to buy at, a target not over it, a day not in the future, any price when today's is unknown.
+- **The user's own prices, day and share win** (`by` is "you"): later checks change only the findings, and the day once it has come. "Let Claude set them" gives them back.
+- A split divides the prices of a case made before it. A check that fails leaves the case as it was, with the error. A sell price that goes down says from where.
 
-```mermaid
-flowchart LR
-    bio["Bio, names of what is held"] -->|Claude| angles["2 to 4 searches"]
-    angles --> read["Screen; figures and 2 years of prices, up to 250"]
-    own["The basket's own stocks"] --> score
-    read --> score["Score all together"] --> best["Best of each search, in turns"]
-    best --> belongs["Claude takes out what the bio doesn't ask for"] --> short["Shortlist"]
-    short --> check["Claude checks each once on the web, and what is held"]
-    check --> plan["Plan: verdicts and amounts"] --> compare["Claude compares them"]
-```
-
-- **Searches** (`advisor/rules.py`, `Angle`): Claude turns the bio into a few, each another way to be right for the basket. When fewer than 3 companies pass for each stock wanted, it is
-  asked to widen them, at most twice; one that can't be used is left out when another works. They are kept while the bio and the holdings stay the same, so that scans can be compared.
-  The user can set their own, one search (`from_bio` false).
-- **Read:** an equal part of the 250 for each search, the largest first; what one leaves goes to the others. A score is a rank among comparable stocks, so it needs all of
-  these, not only the few that go on.
-- **The basket's own stocks**, held or not bought yet, are read and scored too, past the searches. Sold ones come back only through a search.
-- **Can't be bought:** no price, under a year of prices, too little traded, moves too much, results too soon. The limits are `Limits` in `ranking.py` and `min_turnover` of the currency.
-- **Score:** value, quality, growth and trend, each 0 to 100: the share of comparable stocks that this one beats. The first three within the sector (with 8 or more known there),
-  trend among all. Trend leaves out the last month. The four count equally. A loss is the worst value, not an unknown one; a score with under half of its figures is unknown, and then
-  the stock is not picked.
-- **What belongs** (`advisor/belongs.py`): no filter knows who makes electric cars, and investment trusts pass most of them. Claude sees name, industry and business of the best 30, 15 in
-  one question. When this fails, the scan goes on and says so.
-- **Shortlist:** 1.5 times the free places, 6 to 20 stocks, without those that a pick would refuse for their sector or because they move with another.
-- **Checks:** each stock once, 8 at a time. New ones and those not bought yet: does something speak against buying (`advisor/opinion.py`)? "Skip" is for another business, misleading figures or a
-  specific risk, never for the price (the user's choice, 29 December 2026). Held ones: does the reason in the notes of the buys still stand (`advisor/holding.py`)?
-- **Pick:** by score, at most a third of the wanted stocks per sector, none that moves with something held or picked (correlation over 0.8). **There is no second round:** when many are skipped there are
-  fewer picks and the rest stays cash. When a check fails, the pick stands and is marked as not checked.
-- **Comparison** (`advisor/comparison.py`): one question over all of them, without web search. It is advice and changes nothing in the plan. When it fails, the plan stands.
-- **What Claude hears:** names, figures, scores, the bio, the notes of the buys. Never quantity, cost, growth or amounts.
-- **The score has not been tested on past data**, and the page says so. Value, quality and growth can't be with free data: see `data-sources.md`. Every scan is saved with all stocks to
-  judge it later.
-- **Time:** under 2 minutes for 194 companies and 15 checks, at effort `low` (one scan, 29 December 2026): reading 30 s, checks 65 s. Each check took 22 to 37 s.
-- **The command that runs Claude names its provider** (Settings page): `claude-personal` alone uses the one that was used last, and on 29 December 2026 that was not Anthropic.
-
-### The plan
-
-One line for each stock held or to buy. The first verdict that applies:
+**What to do now** (`business/plan.py`, put together by `technical/today.py`) is worked out at every look from today's prices, holdings and cases, so it is never out of date and a trade needs no
+new scan. The first that applies:
 
 | Verdict | When |
 |---|---|
 | Sell | Claude's check says "broken", with a source |
 | Trim | Over the most in one stock, or its sector is over the most in one sector |
-| Look closer | Score under 30; score or volatility unknown; moves too much or too little traded; Claude is unsure, failed, or said "broken" without a source |
-| Buy more | Under its target by 2% of the basket or more, score 50 or more, the reason stands, no results within 5 days, cash for it |
-| Buy | A pick for a free place |
-| Hold | The rest |
+| Look closer | Held: under its sell price, target reached, review day come, no or an old price, Claude unsure, not checked, or given no place. Followed: review day come, or at its price while Claude said wait |
+| Buy more | Under the share it deserves by 2% of the basket or more, nothing speaks against it, cash for it |
+| Buy | Followed, "fits", at its price or lower, a free place and cash |
+| Wait | Followed, and one of these is missing; the reason says which |
+| Hold; Don't buy | The rest; what Claude skipped or gives no place |
 
-- **Limits**, the user's, in % of the basket: most in one stock 20, most in one sector 35, cash to keep 5. And how many stocks, 10.
-- **Target:** the value less the cash to keep, less for a stock that moves more, none over its limits (`split_money`). What finds no place stays cash.
-- **Trim** is down to the target, in a sector the lowest score first, until it is under the limit. A stock over its target but under the limits runs on: cutting winners costs fees and works against the trend.
-- **Buys** take the cash, with sales and trims, less the cash to keep: the best score first, up to the target, whole shares. A pick whose target buys no share gives its place to the next.
-- Trades under 2% of the basket are left out, except sales. Cash under the limit stops buys and never causes a sale. **A weak score alone never says sell.**
-- **A missing price** makes the value unknown: verdicts, no amounts, no trims. A stock that Yahoo's screener doesn't know, or from another market, is "not scored"; its value counts.
-- **Stability**, now and after: volatility of the last year's daily returns at today's weights, cash as 0, unknown with under 120 common days. An index beside it is in its own currency.
-- A trade or a move of money after the scan makes the plan out of date (`finder.book`), and the page says so.
+- **Limits**, the user's, in % of the basket: most in one stock 20, most in one sector 35, cash to keep 5. And how many stocks, 10, and whether the broker sells parts of a share.
+- **Buys** take the cash, with sales and trims, less the cash to keep: the largest share first, up to it. **Trims** go down to the limit, in a sector the least wanted first. A stock over
+  its share but under the limits runs on.
+- Trades under 2% of the basket are left out, except sales. An old price (5 days) or a missing one sets off no price and no buy. An unknown value of the basket: verdicts, no amounts.
+- **At risk:** what is lost if every held stock falls to its sell price. Unknown when none has one, and those without are named.
+
+## Finding stocks
+
+One button. `technical/finder.py` runs a scan in the background, `business/ranking.py` scores and makes the shortlist.
+
+```mermaid
+flowchart LR
+    bio["Bio, strategy, names of what is held"] -->|Claude| angles["2 to 4 searches"]
+    angles --> read["Screen every market; figures and 2 years of prices, up to 250"]
+    own["The basket's own stocks"] --> score
+    read --> score["Score all together"] --> best["Best of each search, in turns"]
+    best --> belongs["Claude takes out what the bio doesn't ask for"] --> short["Shortlist"]
+    short --> check["Claude checks each once on the web, and what is held: findings and prices"]
+    check --> compare["Claude compares them: the share of each"] --> cases["Cases saved, picks followed"]
+```
+
+- **Searches** (`advisor/rules.py`, `Angle`): Claude turns bio and strategy into a few, each another way to be right for the basket, used in every market. When fewer than 3 companies pass for each stock
+  wanted, it is asked to widen them, at most twice; one that can't be used is left out when another works. They are kept while bio, strategy, markets and holdings stay the same.
+  The user can set their own, one search (`from_bio` false).
+- **Markets:** a market cap in a filter is in the basket's currency and converted. A company listed in several is read once, known by its name (`plain`): the home market first, then the
+  US. The least turnover is of the market that is bought in.
+- **Read:** an equal part of the 250 for each search and market, the largest first; what one leaves goes to the others. A score is a rank among comparable stocks, so it needs all of
+  these, not only the few that go on.
+- **The basket's own stocks**, held or followed, are read and scored too, past the searches. Sold ones come back only through a search.
+- **Can't be bought:** no price, under a year of prices, too little traded. How much it may move, and results that are near, are Claude's to judge.
+- **Score:** value, quality, growth and trend, each 0 to 100: the share of comparable stocks that this one beats. The first three within the sector (with 8 or more known there),
+  trend among all, without the last month. Each counts as the strategy says. A loss is the worst value, not an unknown one; a score that counts with under half of its figures is unknown,
+  and then the stock is not picked. The score only decides which stocks Claude looks at.
+- **What belongs** (`advisor/belongs.py`): Claude sees name, industry and business of the best 30, 15 in one question. When this fails, the scan goes on and says so.
+- **Shortlist:** 1.5 times the free places, 6 to 20 stocks, a third of them in one sector at most, none that moves with something held or before it (correlation over 0.8).
+- **Checks:** each stock once, 8 at a time: does something speak against buying (`advisor/opinion.py`), or does the reason in the notes of the buys still stand (`advisor/holding.py`)? Both set the
+  prices and the day (`advisor/levels.py`). One stock can be checked again alone, in under a minute; that keeps its share.
+- **Comparison** (`advisor/comparison.py`): one question over all of them, without web search, says how much of the basket each deserves, 0 for no place. When it fails, a new stock waits
+  without a share and a held one keeps the one it had.
+- **Picks** are put into the basket and followed. A later scan takes out what an earlier one put there and it no longer picks, unless it was bought or the user set its prices.
+- **What Claude hears:** names, figures, scores, limits, the strategy, the notes of the buys, the prices it set before. Never quantity, cost, growth or amounts.
+- **Neither the score nor Claude's judgement has been tested on past data**, and the page says so. Claude's can't be: a model may remember how the past turned out. Every scan and case is saved, to
+  judge them later (`plan.md`).
+- **Time:** 3 minutes 15 seconds for 251 companies in three markets and 15 checks, at effort `medium` (one scan, 29 December 2026): reading 40 s, checks 2 minutes.
+- **The command that runs Claude names its provider** (Settings page): `claude-personal` alone uses the one that was used last, and on 29 December 2026 that was not Anthropic.
 
 ## Settings and the list of stocks
 
@@ -219,22 +233,24 @@ A new tool is a route in `server.py` and a function in `tools.py`.
 
 ## Alerts
 
-The watcher runs every 30 minutes while the basket's market is open and once after its close. After a gap it checks what it missed.
+`technical/watch.py` looks after each refresh of the prices, every 30 minutes, at the baskets that are due: while one of their markets is open (`hours` in `configs/currencies/`), and once from 30
+minutes after a close, later when the Mac slept then. `business/alerts.py` says what is new. Holidays are not known, and a look on one does no harm.
 
-| Alert | When |
-|---|---|
-| Sell: price | The price passes the asset's sell price, below or above |
-| Sell: news | Claude judges that news breaks the reason it was bought for, from the note of the buy |
-| Review | The review date has come |
-| Results soon | Results within 3 days |
-| Buy | A stock on the basket's watch list reaches its buy price |
-
-- Sell prices, buy prices and review dates are not kept yet. Each is added together with the alert that uses it.
-- One alert per stock and cause until the user marks it done or the cause goes away, then comes back.
-- Claude is asked only about headlines not judged before.
-- An alert is saved first, then sent, and sent again if ntfy failed. The app lists all of them.
-- The phone message has the stock and the reason, never amounts or quantities.
-- **A watcher that stopped must be noticed:** the page shows its last check, and a source failing for a day is itself an alert.
+- **What gives an alert** is a line under "To do" (`plan.py`), by its causes (`Line.causes`), whose names stay the same while the words change. "Not checked yet", a check that failed and a stock
+  without any price are shown under "To do" but have no cause: nothing happened to the stock.
+- **One alert for each stock and cause until the cause is over.** One that comes back on the same day is the same alert, so a price that goes to and fro over a line is told once a day at most.
+- **News** (`technical/news.py`, `advisor/news.py`): Claude looks once a day for each held stock (the user's choice, 29 December 2026), in the hour before its own market opens, or later when the Mac slept then.
+  It says "nothing" unless something new touches the reason for holding it. Otherwise the verdict in the case changes, and the basket is looked at for alerts at once. The prices to act at, the day and the
+  share stay: set again every day, a sell price would go down with the stock. A doubt from the news is a cause of its own for each day, so it is told beside an older doubt. A look that failed is
+  tried again at the next refresh, 3 times a day, and then told. Every answer is kept (table `news`).
+- **No price to act on** sets off nothing and ends nothing. Nor does a basket without a known value.
+- **What came and went while the Mac slept is not told:** an alert is about what to do now.
+- **Saved first, then sent**, one message for each basket. What ntfy did not take is tried again at the next look, and dropped when it is over by then. An answer that got lost can send a message twice.
+- **ntfy.sh is public:** the topic is all that protects it. So it is random, new each time it is turned on, never in the logs, and the message has the names of basket and stock, what to do and why, never amounts
+  or quantities. It counts only in the folder where it was turned on: a copy of the database sends nothing. Limits (docs.ntfy.sh/publish, 29 December 2026): 4,096 bytes a message, 250 messages a
+  day, kept 12 hours for a phone that is off.
+- **A watcher that stopped must be noticed:** the Alerts page shows the last look and says when one is overdue. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
+  an alert. An app that is not running can't tell the phone.
 
 ## Wealth Atlas
 

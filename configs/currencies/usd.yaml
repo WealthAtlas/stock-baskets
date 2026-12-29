@@ -1,6 +1,7 @@
 label: US dollar
 market: US
 timezone: America/New_York
+hours: ["09:30", "16:00"]  # of trading, there
 suffix: ""
 indexes:  # offered first when choosing one; a new basket starts with the first
   "^GSPC": S&P 500

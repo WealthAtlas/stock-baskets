@@ -1,6 +1,7 @@
 label: Indian rupee
 market: India, NSE
 timezone: Asia/Kolkata
+hours: ["09:15", "15:30"]  # of trading, there
 suffix: .NS
 indexes:  # offered first when choosing one; a new basket starts with the first
   "^CRSLDX": Nifty 500

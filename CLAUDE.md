@@ -27,12 +27,14 @@ The shared way of working (plan first, then build fast; tests; docs) is in the w
 ## Rules
 
 - **The app never places an order** and has no broker connection.
-- **The app decides, Claude checks.** Which stocks, in what order and how much is worked out by code, the same each time. Claude can hold a stock back, never add one.
-- **Numbers come from code, judgement from Claude.** Claude never works out growth, P/E or any other figure; it is given them.
+- **Claude judges, code keeps it honest.** Claude says by the basket's strategy which of the stocks that code found deserve a place, how much, and at which prices to act: no fixed formulas for these. Code refuses what
+  can't be right, keeps the user's limits, and works out amounts and what to do now. Claude can't add a stock that code didn't find, and the user's own prices win.
+- **Figures come from code.** Claude never works out growth, P/E or any other figure; it is given them.
 - **Unknown is shown as unknown**, never as 0 or a guess. A missing price must not look like a loss or set off an alert.
 - **Every change to a basket is an event that stays**: what, when and why. Growth and holdings are worked out from the events.
 - **An alert says what to do and why**, and is sent once, not at every check.
-- **A signal is only information until it has passed a test on past data**, after costs, on a period not used to choose it.
+- **A price that is reached asks for a look, never a sale.** Decisions take days, not minutes.
+- **Don't call a score or Claude's judgement proven.** Neither has been tested; the pages say so.
 - **A saved price of a past day never changes**, except by the user. Prices come from each asset's script or an upload, never from a source built into the app.
 - **The `baskets` MCP tools change the user's real baskets.** While developing, use a copy with its own `BASKETS_HOME` and port.
 - **Only free data.** No paid API without the user asking. Claude runs through the Claude Code CLI on the user's subscription, never an API key.

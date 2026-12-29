@@ -6,12 +6,12 @@ import pytest
 from baskets.business.ranking import (
     Basket,
     Candidate,
-    Limits,
     Row,
     correlation,
     measures,
     percentile,
     pick,
+    price_levels,
     returns,
     score,
     shortlist,
@@ -33,15 +33,15 @@ def closes(growth: float = 0.001, wobble: float = 0.01, beat: int = 2) -> dict[d
 def stock(symbol: str, beat: int = 2, price: float = 10, **more: Any) -> Candidate:
     figures = {
         "name": symbol, "sector": symbol, "price": price, "pe": 20, "pb": 2, "ev_to_ebitda": 10, "cash_yield": 5, "roe": 15,
-        "operating_margin": 10, "debt_to_equity": 50, "sales_growth_quarter": 10, "profit_growth_quarter": 10, "results_expected": None,
+        "operating_margin": 10, "debt_to_equity": 50, "sales_growth_quarter": 10, "profit_growth_quarter": 10, "results_expected": None, "currency": "INR",
     }  # fmt: skip
     shape = {k: more.pop(k) for k in ("growth", "wobble") if k in more}
     turnover = more.pop("turnover", 1e9)
-    return Candidate(symbol, {**figures, **more}, closes(beat=beat, **shape), turnover)
+    return Candidate(symbol, {**figures, **more}, closes(beat=beat, **shape), turnover, 1e6)
 
 
 def run(candidates: list[Candidate], held: dict[str, str] | None = None, stocks: int = 5) -> dict[str, Row]:
-    rows = score(candidates, held or {}, [], Limits(1e6), TODAY)
+    rows = score(candidates, held or {}, [])
     moves = {c.symbol: returns(c.closes) for c in candidates}
     pick([r for r in rows if not r.held], Basket(held or {}, stocks), moves, {})
     return {r.symbol: r for r in rows}
@@ -86,21 +86,39 @@ def test_a_stock_is_compared_with_its_own_sector() -> None:
     assert rows["T0"].scores["value"] == rows["B0"].scores["value"]  # each the cheapest of its own
 
 
+def test_the_strategy_says_what_counts() -> None:
+    cheap, strong = stock("CHEAP", 2, pe=5, roe=5), stock("STRONG", 6, pe=50, roe=50)
+
+    def first(**weights: float) -> str:
+        return score([cheap, strong], [], [], {"value": 0, "quality": 0, "growth": 0, "trend": 0, **weights})[
+            0
+        ].symbol
+
+    assert (first(value=3), first(quality=3), first(value=1, quality=3)) == ("CHEAP", "STRONG", "STRONG")
+    gaps = stock("GAPS", 10, sales_growth_quarter=None, profit_growth_quarter=None)
+    rows = {r.symbol: r for r in score([cheap, strong, gaps], [], [], {"value": 1, "growth": 0})}
+    assert rows["GAPS"].score is not None  # what doesn't count may be unknown
+
+
+def test_where_the_price_has_been_is_in_todays_money() -> None:
+    x = price_levels(Candidate("A", {"price": 5.0}, dict.fromkeys(DAYS, 500.0), 1))
+    assert x["average_200d"] == x["low_52w"] == x["high_3m"] == 5
+    assert price_levels(Candidate("A", {"price": None}, dict.fromkeys(DAYS, 500.0), 1)) == {}
+
+
 def test_what_can_not_be_judged_is_left_out_with_the_reason() -> None:
-    young = Candidate("YOUNG", stock("YOUNG").figures, dict(list(closes().items())[-100:]), 1e9)
+    young = Candidate("YOUNG", stock("YOUNG").figures, dict(list(closes().items())[-100:]), 1e9, 1e6)
     rows = run([
-        stock("OK"), young, stock("THIN", turnover=1e5), stock("NOPRICE", price=None), stock("WILD", wobble=0.08),
-        stock("SOON", results_expected=str(TODAY + timedelta(days=3))), stock("PAST", 6, results_expected=str(TODAY - timedelta(days=3))),
+        stock("OK"), young, stock("THIN", turnover=1e5), stock("NOPRICE", price=None),
         stock("GAPS", 10, sales_growth_quarter=None, profit_growth_quarter=None),
     ])  # fmt: skip
     why = {s: r.why_not for s, r in rows.items()}
-    assert why["OK"] == "" and why["PAST"] == ""
+    assert why["OK"] == ""
     assert (
         why["YOUNG"] == "Less than a year of prices"
         and why["THIN"] == "Too little traded"
         and why["NOPRICE"] == "No price"
     )
-    assert why["WILD"].startswith("Moves too much") and why["SOON"] == "Results expected on 1 Jan"
     assert why["GAPS"] == "Too few figures for growth" and rows["GAPS"].score is None
 
 
@@ -123,17 +141,16 @@ def test_correlation_needs_enough_days() -> None:
 def test_places_and_sectors_are_limited() -> None:
     many = [stock(f"S{i}", 2 * i + 2, sector="Tech", roe=30 - i) for i in range(4)]
     rows = run([*many, stock("E", 20, sector="Energy", roe=1)], stocks=3)
-    assert [s for s, r in rows.items() if r.picked] == ["S0", "E"]
-    assert rows["S1"].why_not == "Already 1 in Tech"
+    assert sum(r.picked for s, r in rows.items() if s[0] == "S") == 3  # the plan limits sectors, in money
     rows = run([stock("A", 2, roe=20), stock("B", 6, roe=10)], {"OLD": ""}, stocks=2)
-    assert rows["A"].picked and rows["B"].why_not == "Others scored better"
+    assert rows["A"].picked and rows["B"].why_not == "Others came first"
     assert run([stock("A")], {"OLD": ""}, stocks=1)["A"].why_not == "The basket has all its stocks"
 
 
 def test_the_shortlist_takes_from_every_angle_and_leaves_out_what_could_not_be_picked() -> None:
     many = [stock(f"S{i}", 2 * i + 2, sector=f"X{i}", roe=30 - i) for i in range(6)]
     cars = [stock(f"C{i}", 2 * i + 14, sector="Cars", roe=10 - i) for i in range(5)]
-    rows = score([*many, *cars, stock("OWN", 40, roe=99)], {"H": "Cars"}, ["OWN"], Limits(1e6), TODAY)
+    rows = score([*many, *cars, stock("OWN", 40, roe=99)], {"H": "Cars"}, ["OWN"])
     for r in rows:
         r.angles = ["growing"] if r.symbol.startswith("C") else ["cheap"]
     moves = {c.symbol: returns(c.closes) for c in [*many, *cars]}

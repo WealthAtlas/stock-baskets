@@ -4,6 +4,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from baskets.advisor import levels
 from baskets.advisor.model import Question
 
 SYSTEM = """You check one stock that code has put on the shortlist for a basket, before a person decides to buy it. It would be held for weeks to months.
@@ -20,8 +21,8 @@ Verdict:
 - fits: you searched and found nothing that should stop it. It is not a forecast.
 - wait: something due soon, or not clear yet, should be known first. Say what.
 - skip: its business is not what this basket is for, something specific makes the figures misleading, or a specific risk makes it a bad one to hold.
-Never skip or wait because it looks dear, isn't cheap enough, has little upside left or rose or fell: code weighs value and trend, and all are compared later.
-Put that in against_it. An agreed takeover that fixes the price is a reason to skip. You advise; the person decides. Plain words, brief."""
+The strategy says what counts for this basket: valuation, quality, growth, trend, news, and how much of each. Judge by it. Is it dear? Then say so in against_it
+and set the price at which you would buy, instead of skipping it. An agreed takeover that fixes the price is a reason to skip. You advise; the person decides. Plain words, brief."""
 
 
 def _list(description: str) -> dict[str, Any]:
@@ -29,8 +30,8 @@ def _list(description: str) -> dict[str, Any]:
 
 
 QUESTION = Question(
-    version=2,
-    system=SYSTEM,
+    version=3,
+    system=SYSTEM + levels.SYSTEM,
     search=True,
     fields={
         "news": _list("what matters, at most 3, each under 20 words with its date"),
@@ -39,12 +40,13 @@ QUESTION = Question(
         "sources": _list("the links behind this, at most 4"),
         "verdict": {"type": "string", "enum": ["fits", "wait", "skip"]},
         "summary": {"type": "string", "description": "the verdict and its main reason, at most 30 words"},
+        **levels.FIELDS,
     },
 )
 
 
-def prompt(stock: Mapping[str, Any], bio: str, market: str, today: str) -> str:
+def prompt(stock: Mapping[str, Any], bio: str, strategy: str, market: str, today: str) -> str:
     return (
         f"{stock['symbol']} ({stock['name']}), {market}. Today: {today}.\n\nThe basket: {bio or 'no description'}\n\n"
-        f"From code:\n{json.dumps(stock, indent=1)}"
+        f"Its strategy: {strategy}\n\nFrom code:\n{json.dumps(stock, indent=1)}"
     )

@@ -19,6 +19,7 @@ class Currency:
     label: str
     market: str  # where stocks in this currency trade
     timezone: str
+    hours: tuple[str, str]  # it opens and closes, there
     suffix: str  # what Yahoo puts behind the exchange's symbol
     indexes: dict[str, str]  # Yahoo's symbol -> label, the first is the default
     region: str  # of Yahoo's screener
@@ -59,6 +60,7 @@ def markets() -> dict[str, Currency]:
     for f in sorted((REPO / "configs/currencies").glob("*.yaml")):
         x = yaml.safe_load(f.read_text())
         screener, code = x.pop("screener"), f.stem.upper()
+        x["hours"] = tuple(x["hours"])
         start_with, only_market = x.pop("start_with", [code]), x.pop("only_market", False)
         out[code] = Currency(
             code=code,

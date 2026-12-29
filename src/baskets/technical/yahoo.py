@@ -74,8 +74,8 @@ def query(c: Currency, filters: list[dict[str, Any]], in_sectors: list[str], in_
 
 def screen(
     c: Currency, filters: list[dict[str, Any]], in_sectors: list[str], in_industries: list[str]
-) -> tuple[int, list[str]]:
-    """How many stocks pass all filters, and the largest of them. One for which Yahoo lacks a filtered figure does not pass."""
+) -> tuple[int, dict[str, str]]:
+    """How many stocks pass all filters, and the largest of them with their names. One for which Yahoo lacks a filtered figure does not pass."""
     asked = query(c, filters, in_sectors, in_industries)
     found = logs.call(
         "Yahoo",
@@ -84,7 +84,9 @@ def screen(
         lambda x: f"{x['total']} stocks pass",
         {"filters": filters, "sectors": in_sectors, "industries": in_industries},
     )
-    return found["total"], [x["symbol"] for x in found["quotes"]]
+    return found["total"], {
+        x["symbol"]: x.get("longName") or x.get("shortName") or "" for x in found["quotes"]
+    }
 
 
 def everything(c: Currency) -> list[dict[str, str]]:
@@ -128,10 +130,27 @@ def candidates(c: Currency, symbols: list[str], done: Callable[[int], None]) -> 
             done(ready)
         if found["currency"] != c.code:
             return None
-        return Candidate(symbol, found, *history(table, symbol, c.code == "GBP"))
+        return Candidate(symbol, found, *history(table, symbol, c.code == "GBP"), c.min_turnover)
 
     with ThreadPoolExecutor(THREADS) as pool:
         return [x for x in pool.map(one, symbols) if x]
+
+
+def rate(of: str, to: str) -> float:
+    """What one unit of a currency is worth in another, at the last close."""
+    if of == to:
+        return 1.0
+    pair = f"{of}{to}=X"
+    table = logs.call(
+        "Yahoo",
+        f"exchange rate {of} to {to}",
+        lambda: yfinance.download([pair], period="7d", progress=False),
+        lambda x: f"{len(x)} days",
+    )
+    closes = [float(x) for x in table["Close"][pair] if math.isfinite(x) and x > 0]
+    if not closes:
+        raise RuntimeError(f"There is no exchange rate from {of} to {to}")
+    return closes[-1]
 
 
 def index_closes(symbols: list[str]) -> dict[str, dict[date, float]]:

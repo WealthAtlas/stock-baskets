@@ -1,5 +1,5 @@
-import { Alert, Button, Grid, Stack } from '@mui/material';
-import { useState } from 'react';
+import { Alert, Button, Grid, Stack, Typography } from '@mui/material';
+import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   day,
@@ -10,17 +10,22 @@ import {
   share,
   ticker,
   usePoll,
+  usePost,
   whole,
   type Basket,
   type StockDay,
 } from '../api';
 import { Lines, MoneyLines } from '../Chart';
-import { Empty, Loaded, PageHead, Section, signColor, StatRow, type Figure } from '../ui';
+import { Empty, Loaded, PageHead, Section, signColor, Stat, StatRow, type Figure } from '../ui';
+import { CaseDialog } from './CaseDialog';
 import { Changelog } from './Changelog';
+import { Check, Working } from './Check';
+import { Level } from './Now';
 import { PricesDialog, StockDialog, TradeDialog } from './dialogs';
 
 function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => void }) {
-  const [open, setOpen] = useState<'buy' | 'sell' | 'edit' | 'prices' | null>(null);
+  const [open, setOpen] = useState<'buy' | 'sell' | 'edit' | 'prices' | 'case' | null>(null);
+  const check = usePost();
   const chart = usePoll<StockDay[]>(
     `/baskets/${b.id}/assets/${encodeURIComponent(symbol)}/chart`,
     60_000
@@ -41,6 +46,8 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
         It may have been removed.
       </Empty>
     );
+  const line = b.now.lines.find(x => x.symbol === symbol);
+  const c = line?.case ?? null;
   const did = b.contributions.find(c => c.symbol === symbol);
   const props = {
     basket: b,
@@ -109,6 +116,92 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
             : [price, { label: 'Status', value: did ? 'Sold' : 'Not bought yet' }, ...gain]
         }
       />
+      <Working id={b.id} onDone={reload} />
+      {check.err && <Alert severity="error">{check.err}</Alert>}
+      <Section
+        title={c ? `The case, checked ${day(c.day)}` : 'The case'}
+        action={
+          <Stack direction="row">
+            <Button
+              size="small"
+              disabled={check.busy}
+              onClick={() =>
+                check.post(`/baskets/${b.id}/assets/${encodeURIComponent(symbol)}/check`, {})
+              }
+            >
+              {c?.verdict ? 'Ask Claude again' : 'Ask Claude'}
+            </Button>
+            <Button size="small" onClick={() => setOpen('case')}>
+              Set the prices myself
+            </Button>
+          </Stack>
+        }
+        padded
+      >
+        <Stack spacing={2}>
+          {line?.reason && line.reason !== c?.summary && (
+            <Typography variant="body2">
+              <b>Now:</b> {line.reason}
+            </Typography>
+          )}
+          <Check o={c} error={c?.error} />
+          {c && (
+            <>
+              <Stack direction="row" columnGap={4} rowGap={2} flexWrap="wrap">
+                {!held && (
+                  <Stat
+                    label="Buy at or under"
+                    value={<Level c={c} of="buy_at" currency={b.currency} />}
+                  />
+                )}
+                <Stat
+                  label="Sell under"
+                  value={<Level c={c} of="sell_below" currency={b.currency} />}
+                  note={
+                    c.lowered_from == null
+                      ? undefined
+                      : `lowered from ${money(c.lowered_from, b.currency)}`
+                  }
+                />
+                <Stat
+                  label="Target"
+                  value={<Level c={c} of="sell_above" currency={b.currency} />}
+                />
+                <Stat label="Look again" value={day(c.review)} />
+                <Stat label="Share of the basket" value={share(c.share)} />
+              </Stack>
+              <Typography variant="body2" sx={{ maxWidth: '100ch' }}>
+                {[
+                  c.wrong_if && `It is wrong if: ${c.wrong_if}`,
+                  c.levels_why && `Why these prices: ${c.levels_why}`,
+                  c.share_why && `Why this share: ${c.share_why}`,
+                  c.left_out.length > 0 && `Left out of Claude's answer: ${c.left_out.join('; ')}`,
+                ]
+                  .filter(Boolean)
+                  .map(t => (
+                    <span key={String(t)}>
+                      {t}
+                      <br />
+                    </span>
+                  ))}
+                {a.news?.heard && (
+                  <>
+                    News last read on {day(a.news.heard)}.
+                    <br />
+                  </>
+                )}
+                {a.news?.error && (
+                  <>
+                    The news could not be read on {day(a.news.day)}: {a.news.error}
+                    <br />
+                  </>
+                )}
+                {c.by === 'you' ? 'You set these prices.' : 'Set by Claude.'}
+              </Typography>
+            </>
+          )}
+        </Stack>
+      </Section>
       <Loaded data={chart.data} error={chart.error}>
         {rows => (
           <Grid container spacing={3}>
@@ -150,6 +243,7 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
           start={{ stock: { symbol, name: a.name, currency: a.currency } }}
         />
       )}
+      {open === 'case' && <CaseDialog {...props} symbol={symbol} now={c} />}
       {open === 'edit' && <StockDialog {...props} asset={a} />}
       {open === 'prices' && <PricesDialog {...props} asset={a} />}
     </Stack>
@@ -159,9 +253,10 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
 export default function StockPage() {
   const { id, symbol = '' } = useParams();
   const { data, error, reload } = usePoll<Basket>(`/baskets/${id}`, 60_000);
+  const again = useCallback(() => void reload(), [reload]);
   return (
     <Loaded data={data} error={error}>
-      {b => <Page key={`${b.id}/${symbol}`} b={b} symbol={symbol} reload={() => void reload()} />}
+      {b => <Page key={`${b.id}/${symbol}`} b={b} symbol={symbol} reload={again} />}
     </Loaded>
   );
 }

@@ -3,14 +3,14 @@ import {
   Autocomplete,
   Box,
   Button,
-  LinearProgress,
-  Link as MuiLink,
   Card,
+  Link as MuiLink,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import {
   moment,
   money,
@@ -21,55 +21,17 @@ import {
   ticker,
   usePoll,
   usePost,
-  pct,
   type Angle,
   type Basket,
-  type Comparison,
   type Finder,
-  type PlanLine,
   type Rules,
   type Scan,
   type Scanned,
-  type Stability,
-  type Verdict,
 } from '../api';
-import {
-  DataTable,
-  Field,
-  Loaded,
-  NUMBER,
-  Section,
-  SELECT,
-  signColor,
-  StatStrip,
-  type Column,
-} from '../ui';
-import type { Start } from './dialogs';
+import { DataTable, Field, Loaded, NUMBER, Section, SELECT, type Column } from '../ui';
+import { Check } from './Check';
 
 const SCORES = ['value', 'quality', 'growth', 'trend'] as const;
-const CHECK = {
-  fits: 'Nothing against it',
-  wait: 'Wait',
-  skip: 'Skip',
-  stands: 'The reason stands',
-  unclear: 'Not clear',
-  broken: 'The reason is gone',
-};
-const VERDICT: Record<Verdict, string> = {
-  sell: 'Sell',
-  trim: 'Trim',
-  look: 'Look closer',
-  more: 'Buy more',
-  buy: 'Buy',
-  hold: 'Hold',
-};
-const LIMITS = {
-  stocks: 'Stocks to hold',
-  max_share: 'Most in one stock (%)',
-  max_sector: 'Most in one sector (%)',
-  min_cash: 'Cash to keep (%)',
-} as const;
-type LimitName = keyof typeof LIMITS;
 
 /** The user's own filters as typed: numbers stay text until they are sent. */
 interface Draft {
@@ -178,25 +140,20 @@ function Search({
   f,
   reload,
   onBio,
+  onStrategy,
 }: {
   b: Basket;
   f: Finder;
   reload: () => void;
   onBio: () => void;
+  onStrategy: () => void;
 }) {
   // null: Claude sets the filters from the bio
   const [own, setOwn] = useState(() => (f.rules.from_bio ? null : draftOf(f.rules)));
-  const [limits, setLimits] = useState(
-    () =>
-      Object.fromEntries(Object.keys(LIMITS).map(k => [k, String(f.rules[k as LimitName])])) as {
-        [k in LimitName]: string;
-      }
-  );
   const { busy, err, post } = usePost();
   const start = async () => {
     const rules = {
       from_bio: !own,
-      ...Object.fromEntries(Object.entries(limits).map(([k, x]) => [k, num(x)])),
       ...(own && {
         ...own,
         filters: own.filters.map(y => ({ ...y, min: num(y.min), max: num(y.max) })),
@@ -210,11 +167,11 @@ function Search({
       <Stack spacing={2}>
         <Typography variant="body2" sx={{ maxWidth: '80ch' }}>
           {own
-            ? 'The market is screened by your own filters. '
-            : 'Claude reads the bio and the stocks you hold, and searches the market from a few angles. '}
-          The app scores what it finds together with the stocks in the basket. Claude checks the
-          best and what you hold on the web, and the app makes a plan for the whole basket. It takes
-          a few minutes, and you can leave this page.
+            ? 'Your own filters screen every market of this basket. '
+            : 'Claude turns the bio and the strategy into a few searches of every market of this basket. '}
+          The app scores what passes. Claude checks the best and what you hold on the web, says how
+          much of the basket each deserves, and at which prices to buy and sell. The picks are then
+          followed under Now. It takes some minutes.
         </Typography>
         {!own && !b.bio && (
           <Alert
@@ -229,311 +186,171 @@ function Search({
           </Alert>
         )}
         {own && <OwnFilters f={f} x={own} setX={setOwn} />}
-        <Stack direction="row" gap={2} flexWrap="wrap">
-          {(Object.keys(LIMITS) as LimitName[]).map(k => (
-            <Field
-              key={k}
-              label={LIMITS[k]}
-              sx={{ maxWidth: 176 }}
-              value={limits[k]}
-              slotProps={NUMBER}
-              onChange={e => setLimits({ ...limits, [k]: e.target.value })}
-            />
-          ))}
-        </Stack>
         {err && <Alert severity="error">{err}</Alert>}
-        {f.job.error && <Alert severity="error">The last scan failed: {f.job.error}</Alert>}
-        {f.job.running ? (
-          <Box role="status">
-            <Typography variant="body2" sx={{ mb: 1 }}>
-              {f.job.step}
-            </Typography>
-            <LinearProgress aria-label="Scanning" />
-          </Box>
-        ) : (
-          <Stack direction="row" spacing={1}>
-            <Button variant="contained" onClick={start} loading={busy} disabled={!own && !b.bio}>
-              {f.scan ? 'Find stocks again' : 'Find stocks'}
-            </Button>
-            <Button onClick={() => setOwn(own ? null : draftOf(f.rules))}>
-              {own ? 'Let Claude set the filters' : 'Set the filters myself'}
-            </Button>
-          </Stack>
-        )}
+        <Stack direction="row" gap={1} flexWrap="wrap">
+          <Button
+            variant="contained"
+            onClick={start}
+            loading={busy || f.job.running}
+            disabled={!own && !b.bio}
+          >
+            {f.scan ? 'Find stocks again' : 'Find stocks'}
+          </Button>
+          <Button onClick={onStrategy}>Strategy and limits</Button>
+          <Button onClick={() => setOwn(own ? null : draftOf(f.rules))}>
+            {own ? 'Let Claude set the filters' : 'Set the filters myself'}
+          </Button>
+        </Stack>
       </Stack>
     </Card>
   );
 }
 
-function Checked({ x }: { x: PlanLine | Scanned }) {
-  if (!x.opinion) return <>{x.opinion_error ? `Not checked: ${x.opinion_error}` : '—'}</>;
-  const o = x.opinion;
-  return (
-    <Box sx={{ minWidth: 280, maxWidth: 420 }}>
-      <b>{CHECK[o.verdict]}.</b> {o.summary}
-      <details>
-        <summary>News and reasons</summary>
-        {[
-          ...o.news,
-          ...(o.for_it ?? []).map(t => `For: ${t}`),
-          ...(o.against_it ?? []).map(t => `Against: ${t}`),
-        ].map(t => (
-          <div key={t}>{t}</div>
-        ))}
-        {o.sources
-          .filter(s => /^https?:\/\//.test(s))
-          .map(s => (
-            <div key={s}>
-              <MuiLink href={s} target="_blank" rel="noreferrer">
-                {new URL(s).hostname}
-              </MuiLink>
-            </div>
-          ))}
-      </details>
-    </Box>
-  );
-}
-
-const stockCell = (x: PlanLine | Scanned) => (
-  <Box sx={{ minWidth: 176 }}>
-    <b>{ticker(x.symbol)}</b>
-    <br />
-    {x.name}
-    {[x.sector, x.angles.length > 0 && `Found by: ${x.angles.join(', ')}`]
-      .filter(Boolean)
-      .map(t => (
-        <Typography key={String(t)} variant="caption" component="div" color="text.secondary">
-          {t}
-        </Typography>
-      ))}
-  </Box>
-);
-const scores = SCORES.map(k => ({
-  head: k[0].toUpperCase() + k.slice(1),
-  num: true,
-  cell: (x: Scanned) => score(x.scores[k] ?? null),
-}));
-
-/** The trade that the plan proposes. The user corrects it to what was really paid. */
-const tradeOf = (x: PlanLine, s: Scan): Start => ({
-  stock: { symbol: x.held_as || x.symbol, name: x.name },
-  quantity: x.quantity == null ? '' : String(x.quantity),
-  price: x.price == null ? '' : String(x.price),
-  note:
-    x.verdict === 'buy'
-      ? `Picked by the scan of ${moment(s.at)}, score ${score(x.score)}.${x.opinion ? ` ${x.opinion.summary}` : ''}`
-      : `${VERDICT[x.verdict]}, by the scan of ${moment(s.at)}. ${x.reason}`,
-});
-
-/** How stable the basket is now and after the plan. */
-function StabilityStrip({ s }: { s: Scan }) {
-  const both = (label: string, of: (x: Stability) => string, note?: string) => ({
-    label,
-    value: of(s.after),
-    note: [`now ${of(s.now)}`, note].filter(Boolean).join('. '),
-  });
-  return (
-    <StatStrip
-      stats={[
-        both(
-          'Moves in a year, after the plan',
-          x => share(x.volatility),
-          s.indexes.map(i => `${i.name} ${share(i.volatility)}`).join(', ')
-        ),
-        both('Largest stock', x => share(x.stock_share), ticker(s.after.stock)),
-        both('Largest sector', x => share(x.sector_share), s.after.sector),
-        both('Invested', x => share(x.invested)),
-        both('Cash', x => share(x.cash)),
-      ]}
-    />
-  );
-}
-
-function Compared({ c, s }: { c: Comparison; s: Scan }) {
-  const parts: [string, string[]][] = [
-    ['Strongest', c.strongest.map(x => `${ticker(x.symbol)}: ${x.why}`)],
-    [
-      'Held, and weaker than a new one',
-      c.weaker.map(x => `${ticker(x.held)} against ${ticker(x.new)}: ${x.why}`),
-    ],
-    ['Bring the same risk', c.overlaps],
-    ['Where Claude sees it differently than the plan', c.disagrees],
-  ];
-  return (
-    <Section title="Claude compares them" padded>
-      <Stack spacing={2} sx={{ maxWidth: '100ch' }}>
-        <Typography variant="body2">{c.summary}</Typography>
-        {parts
-          .filter(([, lines]) => lines.length > 0)
-          .map(([title, lines]) => (
-            <Box key={title}>
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                {title}
-              </Typography>
-              {lines.map(t => (
-                <Typography key={t} variant="body2">
-                  {t}
-                </Typography>
-              ))}
-            </Box>
-          ))}
-        <Typography variant="body2" color="text.secondary">
-          Advice of {moment(s.at)}, from the scores and checks of this scan. It changed nothing in
-          the plan.
-        </Typography>
-      </Stack>
-    </Section>
-  );
-}
-
-type OnTrade = (kind: 'buy' | 'sell', start: Start) => void;
-
-function Results({
-  b,
-  f,
-  s,
-  reload,
-  onTrade,
-  onCapital,
-}: {
-  b: Basket;
-  f: Finder;
-  s: Scan;
-  reload: () => void;
-  onTrade: OnTrade;
-  onCapital: () => void;
-}) {
+function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: () => void }) {
   const { busy, err, post } = usePost();
-  const planned = new Set(s.plan.map(x => x.symbol));
-  const others = s.stocks.filter(x => !planned.has(x.symbol));
-  const rest = others.filter(x => x.score != null);
-  const out = others.filter(x => x.score == null);
-  const buys = s.plan.filter(x => x.verdict === 'buy');
-  const wanted = s.rules.stocks - s.plan.filter(x => x.held_as && x.verdict !== 'sell').length;
-  const add = async (x: PlanLine) => {
+  const added = new Set(f.added);
+  const looked = s.stocks
+    .filter(x => x.opinion || x.opinion_error)
+    .sort((x, y) => (y.share ?? -1) - (x.share ?? -1));
+  const rest = s.stocks.filter(x => !looked.includes(x));
+  const scored = rest.filter(x => x.score != null);
+  const out = rest.filter(x => x.score == null);
+  const add = async (x: Scanned) => {
     if (await post(`/baskets/${b.id}/find/add/${encodeURIComponent(x.symbol)}`, {})) reload();
   };
-  const next = (x: PlanLine) => {
-    if (x.verdict === 'hold' || x.verdict === 'look') return null;
-    const sale = x.verdict === 'sell' || x.verdict === 'trim';
-    return (
-      <Stack alignItems="flex-start">
-        <Button size="small" onClick={() => onTrade(sale ? 'sell' : 'buy', tradeOf(x, s))}>
-          {sale ? 'Record a sale' : 'Record a buy'}
-        </Button>
-        {x.verdict === 'buy' && !f.added.includes(x.symbol) && (
-          <Button size="small" disabled={busy} onClick={() => add(x)}>
-            Add to follow
-          </Button>
+  const stock: Column<Scanned> = {
+    head: 'Stock',
+    cell: x => (
+      <Box sx={{ minWidth: 176 }}>
+        {x.own && added.has(x.symbol) ? (
+          <MuiLink
+            component={Link}
+            to={`/baskets/${b.id}/stocks/${encodeURIComponent(x.own)}`}
+            sx={{ fontWeight: 600 }}
+          >
+            {ticker(x.own)}
+          </MuiLink>
+        ) : (
+          <b>{ticker(x.symbol)}</b>
         )}
-      </Stack>
-    );
+        <br />
+        {x.name}
+        {[x.sector, x.angles.length > 0 && `Found by: ${x.angles.join(', ')}`]
+          .filter(Boolean)
+          .map(t => (
+            <Typography key={String(t)} variant="caption" component="div" color="text.secondary">
+              {t}
+            </Typography>
+          ))}
+      </Box>
+    ),
   };
-  const columns: Column<PlanLine>[] = [
-    { head: 'Do', bold: true, cell: x => VERDICT[x.verdict] },
-    { head: 'Stock', cell: stockCell },
-    {
-      head: 'Quantity',
+  const scores: Column<Scanned>[] = [
+    { head: 'Score', num: true, bold: true, cell: x => score(x.score) },
+    ...SCORES.map(k => ({
+      head: k[0].toUpperCase() + k.slice(1),
       num: true,
-      bold: true,
-      cell: x => (
-        <>
-          {qty(x.quantity)}
-          <br />
-          {x.amount != null && money(x.amount, b.currency)}
-        </>
-      ),
-    },
-    {
-      head: 'Share now, after',
-      num: true,
-      cell: x => (
-        <>
-          {share(x.share_now)}
-          <br />
-          {share(x.share_after)}
-        </>
-      ),
-    },
-    {
-      head: 'Growth',
-      num: true,
-      color: x => signColor(x.growth),
-      cell: x => pct(x.growth),
-    },
-    { head: 'Score', num: true, cell: x => score(x.score) },
-    { head: 'Why', cell: x => <Box sx={{ minWidth: 200, maxWidth: 320 }}>{x.reason}</Box> },
-    { head: "Claude's check", cell: x => <Checked x={x} /> },
-    { head: 'Next', cell: next },
+      cell: (x: Scanned) => score(x.scores[k]),
+    })),
   ];
+  const state = (x: Scanned) => {
+    if (x.held) return 'Held';
+    if (x.picked) return 'Picked';
+    return added.has(x.symbol) ? 'Followed' : 'Not picked';
+  };
   return (
     <>
-      {f.stale && (
-        <Alert severity="warning">
-          The basket changed since this scan, so the plan is out of date. Find stocks again.
-        </Alert>
-      )}
-      {s.unpriced.length > 0 && (
-        <Alert severity="warning">
-          No price for {s.unpriced.map(ticker).join(', ')}, so the value of the basket is unknown
-          and the plan has no amounts.
-        </Alert>
-      )}
-      <StabilityStrip s={s} />
       {s.bio_error && (
         <Alert severity="warning">
           Not all of the best were compared with the bio: {s.bio_error}. Some may not belong here.
         </Alert>
       )}
-      {buys.length > 0 && s.to_buy === 0 && s.unpriced.length === 0 && (
-        <Alert
-          severity="info"
-          action={
-            <Button size="small" onClick={onCapital}>
-              Add capital
-            </Button>
-          }
-        >
-          The basket had {money(s.cash, b.currency)} cash, too little for these, so they have no
-          amounts. Add capital and find stocks again.
-        </Alert>
-      )}
-      {buys.length < wanted && (
-        <Alert severity="info">
-          {buys.length} of {wanted} free places are filled: the others that were checked did not fit
-          or were skipped. The rest stays cash.
-        </Alert>
-      )}
       {s.not_compared.length > 0 && (
         <Alert severity="warning">
-          Not scored: {s.not_compared.map(ticker).join(', ')}. Yahoo's screener has no data for it
-          in the home market.
+          Not scored, because Yahoo&apos;s screener has no data: {s.not_compared.join(', ')}.
+        </Alert>
+      )}
+      {!s.comparison && (
+        <Alert severity="warning">
+          Claude did not say how much of the basket each deserves: {s.comparison_error}. Find stocks
+          again.
         </Alert>
       )}
       {err && <Alert severity="error">{err}</Alert>}
-      <Section title={`Plan of ${moment(s.at)}`}>
+      {s.comparison && (
+        <Section title={`Claude on the whole basket, ${moment(s.at)}`} padded>
+          <Stack spacing={1} sx={{ maxWidth: '100ch' }}>
+            <Typography variant="body2">{s.comparison.summary}</Typography>
+            {s.comparison.weaker.map(x => (
+              <Typography key={x.held + x.new} variant="body2">
+                <b>
+                  {ticker(x.held)} looks weaker than {ticker(x.new)}:
+                </b>{' '}
+                {x.why}
+              </Typography>
+            ))}
+            {s.comparison.overlaps.map(t => (
+              <Typography key={t} variant="body2">
+                <b>The same risk:</b> {t}
+              </Typography>
+            ))}
+            <Typography variant="body2" color="text.secondary">
+              The basket moves {share(s.volatility.now)} a year, {share(s.volatility.after)} after
+              all that was to do.{' '}
+              {s.indexes.map(i => `${i.name}: ${share(i.volatility)}.`).join(' ')}
+            </Typography>
+          </Stack>
+        </Section>
+      )}
+      <Section title={`Checked by Claude: ${looked.length}`}>
         <DataTable
-          rows={s.plan}
+          rows={looked}
           rowKey={x => x.symbol}
-          empty="Nothing is held, and nothing was picked. The tables below say why for each stock."
-          columns={columns}
+          empty="None: nothing passed the searches and the score."
+          columns={[
+            { head: 'State', bold: true, cell: state },
+            stock,
+            {
+              head: 'Share of the basket',
+              num: true,
+              bold: true,
+              cell: x => share(x.share),
+            },
+            {
+              head: 'Why',
+              cell: x => (
+                <Box sx={{ minWidth: 200, maxWidth: 320 }}>
+                  {x.share_why || (x.held ? '' : x.why_not)}
+                </Box>
+              ),
+            },
+            {
+              head: "Claude's check",
+              cell: x => <Check o={x.opinion} error={x.opinion_error} />,
+            },
+            { head: 'Price', num: true, cell: x => money(x.price, x.currency) },
+            { head: 'Score', num: true, cell: x => score(x.score) },
+            {
+              head: 'Next',
+              cell: x =>
+                !added.has(x.symbol) && (
+                  <Button size="small" disabled={busy} onClick={() => add(x)}>
+                    Follow it
+                  </Button>
+                ),
+            },
+          ]}
         />
         <Typography
           variant="body2"
           color="text.secondary"
           sx={{ px: 2, py: 1.5, maxWidth: '100ch' }}
         >
-          Buys: {money(s.to_buy, b.currency)}, with {money(s.cash, b.currency)} cash before any
-          sale. A score is the share of comparable stocks that this one beats: value, quality and
-          growth within its sector, trend among all that were read. It has not been tested on past
-          data, so it orders the stocks and promises nothing, and a weak one alone never says sell.
-          Less money goes to stocks that move more.
+          A score is the share of comparable stocks that this one beats, weighed by your strategy.
+          It only decides which stocks Claude looks at. Neither the scores nor Claude&apos;s
+          judgement have been tested on past data. What to buy, and how many, is under Now.
         </Typography>
       </Section>
-      {s.comparison && <Compared c={s.comparison} s={s} />}
-      {!s.comparison && !f.job.running && (
-        <Alert severity="warning">Claude did not compare them: {s.comparison_error}</Alert>
-      )}
       <Section title={s.rules.from_bio ? "Claude's searches" : 'Your search'} padded>
         <Stack spacing={1} sx={{ maxWidth: '100ch' }}>
           {s.angles.map(a => (
@@ -543,59 +360,51 @@ function Results({
             </Typography>
           ))}
           <Typography variant="body2" color="text.secondary">
-            {qty(s.read)} companies were read in full, shared by the searches, the largest first.
-            Claude checked {qty(s.checked)} stocks on the web.
+            {qty(s.read)} companies were read in full, shared by the searches and the markets, the
+            largest first.
             {s.rules.not_covered.length > 0 &&
               ` No filter can check: ${s.rules.not_covered.join('; ')}.`}
           </Typography>
         </Stack>
       </Section>
-      <Section title="Not in the plan">
-        <DataTable
-          rows={rest.slice(0, 40)}
-          rowKey={x => x.symbol}
-          empty="Every stock with a score is in the plan."
-          columns={[
-            { head: 'Stock', cell: stockCell },
-            { head: 'Score', num: true, bold: true, cell: x => score(x.score) },
-            ...scores,
-            { head: 'Why', cell: x => x.why_not },
-            { head: "Claude's check", cell: x => <Checked x={x} /> },
-          ]}
-        />
-        {rest.length > 40 && (
-          <Typography variant="body2" sx={{ px: 2, py: 1.5 }}>
-            And {rest.length - 40} with a lower score.
-          </Typography>
-        )}
-      </Section>
-      <Section title={`Left out before scoring: ${out.length}`}>
-        <DataTable
-          rows={out.slice(0, 40)}
-          rowKey={x => x.symbol}
-          empty="None."
-          columns={[
-            { head: 'Stock', cell: stockCell },
-            { head: 'Why', cell: x => x.why_not },
-          ]}
-        />
-      </Section>
+      <details>
+        <summary>Not checked: {rest.length} stocks</summary>
+        <Stack spacing={3} sx={{ mt: 2 }}>
+          <Section title="With a score">
+            <DataTable
+              rows={scored.slice(0, 40)}
+              rowKey={x => x.symbol}
+              empty="None."
+              columns={[stock, ...scores, { head: 'Why not', cell: x => x.why_not }]}
+            />
+            {scored.length > 40 && (
+              <Typography variant="body2" sx={{ px: 2, py: 1.5 }}>
+                And {scored.length - 40} with a lower score.
+              </Typography>
+            )}
+          </Section>
+          <Section title={`Left out before scoring: ${out.length}`}>
+            <DataTable
+              rows={out.slice(0, 40)}
+              rowKey={x => x.symbol}
+              empty="None."
+              columns={[stock, { head: 'Why', cell: x => x.why_not }]}
+            />
+          </Section>
+        </Stack>
+      </details>
     </>
   );
 }
 
 export default function Find({
   b,
-  onTrade,
   onBio,
-  onCapital,
-  onAdded,
+  onStrategy,
 }: {
   b: Basket;
-  onTrade: OnTrade;
   onBio: () => void;
-  onCapital: () => void;
-  onAdded: () => void;
+  onStrategy: () => void;
 }) {
   const finder = usePoll<Finder>(`/baskets/${b.id}/find`, 3_000);
   const reload = () => void finder.reload();
@@ -603,20 +412,8 @@ export default function Find({
     <Loaded data={finder.data} error={finder.error}>
       {f => (
         <Stack spacing={3}>
-          <Search b={b} f={f} reload={reload} onBio={onBio} />
-          {f.scan && (
-            <Results
-              b={b}
-              f={f}
-              s={f.scan}
-              reload={() => {
-                reload();
-                onAdded();
-              }}
-              onTrade={onTrade}
-              onCapital={onCapital}
-            />
-          )}
+          <Search b={b} f={f} reload={reload} onBio={onBio} onStrategy={onStrategy} />
+          {f.scan && <Results b={b} f={f} s={f.scan} reload={reload} />}
         </Stack>
       )}
     </Loaded>

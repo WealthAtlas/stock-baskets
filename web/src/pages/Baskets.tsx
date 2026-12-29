@@ -101,6 +101,7 @@ export default function Baskets() {
                     </MuiLink>
                   ),
                 },
+                { head: 'To do', num: true, bold: true, cell: b => b.to_do || 'nothing' },
                 { head: 'Currency', cell: b => b.currency },
                 { head: 'Capital', num: true, cell: b => money(b.capital, b.currency) },
                 { head: 'Value', num: true, cell: b => money(b.value, b.currency) },

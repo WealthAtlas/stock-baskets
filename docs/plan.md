@@ -6,9 +6,8 @@ using it changes what is wanted.
 | Phase | The user can | Status |
 |---|---|---|
 | 1. Baskets | Create baskets, record trades, see growth against the index, on a dashboard and per stock, and see each basket in Wealth Atlas | Built, except the try with Wealth Atlas |
-| 2. Alerts | Get a phone alert when a stock needs a decision | |
-| 3. Finding | Screen the market and get Claude's buy, sell or hold with reasons | Scans are built, see below |
-| 4. Timing | See signals on when to buy, each with its test result | |
+| 2. Alerts | Get a phone alert when a stock needs a decision | Built, not yet tried on the phone |
+| 3. Finding and timing | Get stocks by a strategy, with prices to buy and sell at and how much of each | Built, except looking back |
 
 ## Phase 1: what is left
 
@@ -19,20 +18,9 @@ way out is to enter the value by hand or to change Wealth Atlas: ask the user.
 
 ## Phase 2: alerts
 
-Watcher, the rules in `architecture.md`, ntfy, an alerts page, sell prices, review dates and the watch list with buy prices (each field with the alert that uses it), headlines judged by Claude. Decide first: which news source per country, and how often Claude may be asked.
-Must be tested: a missing price sets off nothing; a split doesn't look like a crash; the same cause alerts once; a failed send is sent again; a gap is caught up.
+1. [ ] **On the user's phone:** turned on, test received, and a week of use to see whether there are too many. The daily news too: does it miss what mattered, or say too much?
 
 ## Phase 3: finding
 
-Scans are built (`architecture.md`, "Finding stocks"). Left:
-
-0. [ ] **Scan all markets of a basket**, each screened by itself, with prices, turnover and size converted. Leave US and UK companies out of the German list, judge turnover on the listing
-   that is bought, allow part shares, and count the broker's fees and currency exchange (ask the user for their Revolut plan).
-1. [ ] What is held gets the same daily: score, trend, a sell level from its own volatility, and Claude on its news. This is where phase 2 gets its alerts from.
-2. [ ] **Every scan is saved, the rejected stocks too (done), and compared with the indexes after 1, 3 and 6 months (to build).** This is how to find out whether Claude's advice is worth following. It can only be judged on days after
-   the advice: a model may remember how past ones turned out.
-
-## Phase 4: timing
-
-Trend, seasons, reaction to news. Each is tested on the NSE daily files, delisted companies included, after costs, with the last part of the period kept aside, and the number of variants tried written down.
-Wealth Atlas's own test found that picking funds by past returns failed in 7 of 9 categories (`../wealth-atlas/mcp/backtest.js`), so expect many to fail. One that fails is not shown.
+1. [ ] **Was the advice worth following?** Every scan and case is saved, the rejected stocks too. Compare picks, skipped and not picked ones with the indexes after 1, 3 and 6 months, and how the
+   prices to buy and sell at did. It can only be judged on days after the advice: a model may remember how past ones turned out. Needs the first scans to be a month old.

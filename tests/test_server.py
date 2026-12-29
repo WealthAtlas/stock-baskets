@@ -267,7 +267,6 @@ def test_a_basket_in_pounds_buys_in_the_markets_it_chose(web: TestClient) -> Non
     r = web.post(path, json={**buy, "symbol": "VOD", "total": 150})
     assert r.status_code == 400 and "UK, London" in r.json()["detail"]
     assert web.post(path, json={**buy, "total": 150}).status_code == 200  # it is in the basket already
-    assert web.post(f"/api/baskets/{i}/find/scan").status_code == 400  # scans know only London
     assert web.post(f"/api/baskets/{i}", json={**edit, "markets": ["JPY"]}).status_code == 400
     assert web.get(f"/api/baskets/{i}").json()["markets"] == ["USD"]
 

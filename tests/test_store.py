@@ -286,7 +286,7 @@ def test_the_data_of_the_first_version_is_kept(tmp_path: Path) -> None:
     assert s.prices(1) == {}  # adjusted for splits, so not what was paid that day: fetched again
     s.delete(1, 1, WED)  # the capital that came with the buy still belongs to it
     assert s.events(1) == []
-    with sqlite3.connect(tmp_path / "before-version-6.db") as c:
+    with sqlite3.connect(tmp_path / "before-version-8.db") as c:
         assert c.execute("SELECT close FROM closes").fetchall() == [(50,)]
     assert [b["id"] for b in Store(tmp_path).baskets()] == [1, 2]  # opened again: nothing more to do
 
@@ -315,7 +315,7 @@ def test_the_first_tables_of_version_1_lose_the_plan_columns(tmp_path: Path) -> 
     assert [e.note for e in s.events(1) if e.kind == "buy"] == ["Cheap. Orders. Sell below 80"]
     s.add_asset(1, Asset("C"), date(2026, 12, 29))
     assert s.rules(1) is None and s.last_scan(1) is None
-    with sqlite3.connect(tmp_path / "before-version-6.db") as c:
+    with sqlite3.connect(tmp_path / "before-version-8.db") as c:
         assert c.execute("SELECT reason FROM assets").fetchall() == [("Orders",), ("Orders",)]
 
 

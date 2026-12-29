@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { day, usePoll, usePost, type SettingsPage } from '../api';
-import { Field, Loaded, PageHead, SELECT } from '../ui';
+import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -95,13 +95,75 @@ function Form({ p }: { p: SettingsPage }) {
   );
 }
 
+/** Alerts by the ntfy app. The name of the topic is all that keeps others from reading them. */
+function Phone({ topic, again }: { topic: string; again: () => void }) {
+  const turn = usePost();
+  const test = usePost();
+  const [sent, setSent] = useState(false);
+  const set = async (on: boolean) => {
+    setSent(false);
+    if (await turn.post('/phone', { on })) again();
+  };
+  return (
+    <Section title="Alerts on your phone" padded>
+      <Stack spacing={2} sx={{ maxWidth: 720 }}>
+        <Typography variant="body2" color="text.secondary">
+          The app looks at your baskets every 30 minutes while their markets are open. What is new
+          under To do is sent through ntfy.sh, a free public service: the names of the basket and
+          the stock, what to do and why, never amounts. Anyone who knows the topic can read it.
+        </Typography>
+        {topic ? (
+          <>
+            <Typography variant="body2">
+              Install the ntfy app on your phone and subscribe to this topic:
+            </Typography>
+            <Typography sx={{ overflowWrap: 'anywhere', userSelect: 'all', fontWeight: 600 }}>
+              {topic}
+            </Typography>
+            <Stack direction="row" spacing={2} alignItems="center">
+              <Button
+                variant="outlined"
+                loading={test.busy}
+                onClick={async () => {
+                  setSent(false);
+                  setSent(Boolean(await test.post('/phone/test', {})));
+                }}
+              >
+                Send a test
+              </Button>
+              <Button loading={turn.busy} onClick={() => set(false)}>
+                Turn off
+              </Button>
+              {sent && (
+                <Typography variant="body2">Sent. It should be on your phone now.</Typography>
+              )}
+            </Stack>
+          </>
+        ) : (
+          <div>
+            <Button variant="outlined" loading={turn.busy} onClick={() => set(true)}>
+              Turn on alerts
+            </Button>
+          </div>
+        )}
+        {(turn.err || test.err) && <Alert severity="error">{turn.err || test.err}</Alert>}
+      </Stack>
+    </Section>
+  );
+}
+
 export default function Settings() {
-  const { data, error } = usePoll<SettingsPage>('/settings', 3_600_000);
+  const { data, error, reload } = usePoll<SettingsPage>('/settings', 3_600_000);
   return (
     <Stack spacing={3}>
       <PageHead title="Settings" />
       <Loaded data={data} error={error}>
-        {p => <Form p={p} />}
+        {p => (
+          <>
+            <Phone topic={p.topic} again={reload} />
+            <Form p={p} />
+          </>
+        )}
       </Loaded>
     </Stack>
   );

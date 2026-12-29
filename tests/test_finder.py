@@ -1,5 +1,6 @@
 """A scan from the rules to the saved picks, with a made-up market. Never the network, never Claude."""
 
+import json
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -9,9 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 from test_ranking import stock
 
-from baskets.advisor import belongs, comparison, holding, opinion, rules
+from baskets.advisor import belongs, comparison, holding, opinion, rules, strategy
 from baskets.business.changes import Refused
-from baskets.technical import claude, finder, scripts, yahoo
+from baskets.technical import claude, finder, scripts, today, yahoo
 from baskets.technical.config import currencies
 from baskets.technical.finder import Finder, Limit, Rules
 from baskets.technical.server import make_app
@@ -19,25 +20,48 @@ from baskets.technical.store import Asset, Store
 
 INR = currencies()["INR"]
 TODAY = INR.today()
-STANDS = {"news": [], "sources": [], "verdict": "stands", "summary": "Fine"}
-COMPARED: dict[str, Any] = {
-    "strongest": [],
-    "weaker": [],
-    "overlaps": [],
-    "disagrees": [],
-    "summary": "All alike",
+SOON = str(TODAY + timedelta(days=40))
+LEVELS: dict[str, Any] = {
+    "buy_at": None,
+    "sell_below": 8,
+    "sell_above": None,
+    "review": SOON,
+    "wrong_if": "It loses orders",
+    "levels_why": "The low of the year",
 }
-GOOD = {"news": [], "for_it": [], "against_it": [], "sources": [], "verdict": "skip", "summary": "Fraud"}
+STANDS: dict[str, Any] = {"news": [], "sources": [], "verdict": "stands", "summary": "Fine", **LEVELS}
+GOOD: dict[str, Any] = {
+    "news": [],
+    "for_it": [],
+    "against_it": [],
+    "sources": [],
+    "verdict": "skip",
+    "summary": "Fraud",
+    **LEVELS,
+}
+
+
+def shares(**of: float) -> Any:
+    """Claude's comparison: 10% for each that it was given, or what `of` says."""
+
+    def answer(prompt: str) -> dict[str, Any]:
+        told = [json.loads(x) for x in prompt.splitlines() if x.startswith('{"symbol"')]
+        rows = [{"symbol": x["symbol"], "share": of.get(x["symbol"][:-3], 10), "why": "Good"} for x in told]
+        return {"summary": "All alike", "overlaps": [], "weaker": [], "shares": rows}
+
+    return answer
 
 
 @pytest.fixture
 def s(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Store:
     market = {"HELD.NS": stock("HELD.NS", 2), "A.NS": stock("A.NS", 6, roe=30), "B.NS": stock("B.NS", 10)}
-    monkeypatch.setattr(yahoo, "screen", lambda *_: (2, ["A.NS", "B.NS"]))
+    monkeypatch.setattr(yahoo, "screen", lambda *_: (2, {"A.NS": "A", "B.NS": "B"}))
     monkeypatch.setattr(
         yahoo, "candidates", lambda _, wanted, done: [market[x] for x in wanted if x in market]
     )
     monkeypatch.setattr(yahoo, "index_closes", lambda symbols: {})
+    monkeypatch.setattr(yahoo, "rate", lambda of, to: 1.0 if of == to else 0.5)
+    monkeypatch.setattr(scripts, "run", lambda *_: scripts.Answer({TODAY: 10.0}, {}))
     s = Store(tmp_path)
     s.create("Exporters", "INR", "Win export orders", TODAY)
     s.add_asset(1, Asset("HELD"), TODAY)
@@ -61,7 +85,7 @@ def answers(monkeypatch: pytest.MonkeyPatch, **by_question: Any) -> list[tuple[s
         "belongs": {"out": []},
         "opinion": {**GOOD, "verdict": "fits"},
         "holding": STANDS,
-        "comparison": COMPARED,
+        "comparison": shares(),
     }
     usual |= by_question
 
@@ -77,64 +101,127 @@ def answers(monkeypatch: pytest.MonkeyPatch, **by_question: Any) -> list[tuple[s
 def go(s: Store) -> tuple[dict[str, Any], dict[str, Any]]:
     f, b = Finder(s), s.basket(1)
     assert b
-    f._run(b, Rules(**(s.rules(1) or {})))
+    r = Rules(**(s.rules(1) or {}))
+    f.run(b, lambda step: f.scan(b, r, step))
     return f.jobs[1], s.last_scan(1) or {}
 
 
-def test_a_scan_makes_a_plan_and_a_skipped_stock_is_not_in_it(
-    s: Store, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def check(prompt: str) -> dict[str, Any]:
-        if prompt.startswith("B.NS"):
-            raise RuntimeError("limit reached")
-        return GOOD
+def lines(s: Store) -> dict[str, dict[str, Any]]:
+    """What to do now, as the page shows it."""
+    b = s.basket(1)
+    assert b
+    return {x["symbol"]: x for x in today.now(s, b, finder.rules_of(s, 1).model_dump())["lines"]}
 
-    asked = answers(monkeypatch, opinion=check)
+
+def test_a_scan_sets_a_case_for_each_and_follows_its_picks(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    def check(prompt: str) -> dict[str, Any]:
+        return (
+            GOOD if prompt.startswith("A.NS") else {**GOOD, "verdict": "fits", "buy_at": 9, "sell_below": 9.5}
+        )
+
+    asked = answers(monkeypatch, opinion=check, comparison=shares(B=12, HELD=25))
     s.save_rules(1, {**(s.rules(1) or {}), "stocks": 3})  # COIN and HELD take two: one place
     s.record_buy(1, TODAY, "HELD", 1, 100, "New orders", TODAY)
     job, scan = go(s)
     assert job == {"running": False, "step": "", "error": ""}
-    by, plan = ({x["symbol"]: x for x in scan[k]} for k in ("stocks", "plan"))
+    by = {x["symbol"]: x for x in scan["stocks"]}
     assert set(by) == {"A.NS", "B.NS", "HELD.NS"} and scan["not_compared"] == ["COIN"]
-    assert by["HELD.NS"]["held"] and by["HELD.NS"]["score"] is not None
     assert by["A.NS"]["why_not"] == "Claude: Fraud" and by["A.NS"]["score"] > by["B.NS"]["score"]
-    assert set(plan) == {"HELD.NS", "COIN.NS", "B.NS"}  # no second round: what is left of the shortlist
-    assert plan["B.NS"]["verdict"] == "buy" and plan["B.NS"]["amount"] <= 1000  # 20% of 5,000
-    assert plan["B.NS"]["opinion"] is None and plan["B.NS"]["opinion_error"] == "limit reached"
-    assert (plan["COIN.NS"]["verdict"], plan["COIN.NS"]["held_as"]) == ("look", "COIN")
-    assert "Not scored" in plan["COIN.NS"]["reason"]
-    assert scan["cash"] == 2900 and scan["comparison"]["summary"] == "All alike"
+    assert "A" not in s.assets(1) and by["B.NS"]["picked"]
+    case = s.cases(1)["B"]
+    assert (case.verdict, case.share, case.buy_at, case.review) == ("fits", 12, 9, TODAY + timedelta(days=40))
+    assert case.sell_below is None and "9.5 was not under 9" in case.left_out[0]
+    now = lines(s)
+    assert (now["B"]["verdict"], now["B"]["reason"]) == ("wait", "Over the price to buy at")
+    s.upload(1, "B", {TODAY: 9}, TODAY)  # no other scan is needed
+    now = lines(s)
+    assert (now["B"]["verdict"], now["B"]["quantity"]) == ("buy", 66)  # 12% of 5,000 is 600
+    assert (now["HELD"]["verdict"], now["COIN"]["verdict"]) == ("trim", "hold")  # 1,100 is over 20%
+    assert scan["comparison"]["summary"] == "All alike" and scan["checked"] == 4
     # nothing but names, scores and the user's own reason reaches Claude
     assert [p for q, p in asked if q == "holding" and p.startswith("HELD.NS") and "New orders" in p]
     assert not any(x in p for _, p in asked for x in ("quantity", "amount", "share_now", '"cash"', "2900"))
 
 
-def test_a_stock_not_bought_yet_is_checked_and_can_be_picked(
+def test_a_later_scan_takes_out_what_it_no_longer_picks(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    s.add_asset(1, Asset("B"), TODAY)  # by the user
+    answers(monkeypatch)
+    go(s)
+    assert {"A", "B"} <= set(s.assets(1)) and s.cases(1)["A"].found and not s.cases(1)["B"].found
+    answers(monkeypatch, comparison=shares(A=0, B=0))
+    go(s)
+    assert "A" not in s.assets(1) and "B" in s.assets(1)
+    assert lines(s)["B"]["verdict"] == "skip"
+
+
+def test_a_failed_comparison_or_check_leaves_what_was_known(
     s: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    s.add_asset(1, Asset("B"), TODAY)
-    monkeypatch.setattr(yahoo, "screen", lambda *_: (1, ["A.NS"]))
-    asked = answers(monkeypatch)
-    _, scan = go(s)
-    by = {x["symbol"]: x for x in scan["stocks"]}
-    assert by["B.NS"]["own"] and by["B.NS"]["angles"] == [] and by["A.NS"]["angles"] == ["Your filters"]
-    assert any(q == "opinion" and p.startswith("B.NS") for q, p in asked)
-    assert {x["symbol"] for x in scan["plan"] if x["verdict"] == "buy"} == {"A.NS", "B.NS"}
-
-
-def test_a_failed_comparison_leaves_the_plan(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
     def fails(_: str) -> dict[str, Any]:
         raise RuntimeError("limit reached")
 
-    answers(monkeypatch, comparison=fails)
+    answers(monkeypatch, comparison=shares(HELD=2))
+    go(s)
+    answers(monkeypatch, comparison=fails, holding=fails)
     job, scan = go(s)
-    assert job["error"] == "" and scan["plan"]
-    assert (scan["comparison"], scan["comparison_error"]) == (None, "limit reached")
-    named = [{"symbol": x, "why": ""} for x in ("A.NS", "MADEUP")]
-    weaker = [{"held": "HELD.NS", "new": "MADEUP", "why": ""}]
-    answers(monkeypatch, comparison={**COMPARED, "strongest": named, "weaker": weaker})
-    said = go(s)[1]["comparison"]
-    assert (said["strongest"], said["weaker"]) == (named[:1], [])
+    assert job["error"] == "" and (scan["comparison"], scan["comparison_error"]) == (None, "limit reached")
+    case = s.cases(1)["HELD"]
+    assert (case.verdict, case.share, case.sell_below, case.error) == ("stands", 2, 8, "limit reached")
+    assert "The last check failed" in lines(s)["HELD"]["reason"]
+    wrong = {"symbol": "MADEUP", "share": 50, "why": ""}
+    far = {"symbol": "A.NS", "share": 500, "why": ""}
+    said = {"summary": "", "overlaps": [], "weaker": [], "shares": [wrong, far]}
+    assert comparison.usable(said, set(), {"A.NS"})["shares"] == [{**far, "share": 100}]
+
+
+def test_one_stock_is_checked_alone(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers(monkeypatch, comparison=shares(HELD=7))
+    go(s)
+    s.upload(1, "HELD", {TODAY: 7}, TODAY)
+    assert "under its sell price" in lines(s)["HELD"]["reason"]
+    gone = {**STANDS, "verdict": "broken", "summary": "Lost it", "sources": ["https://a.b"]}
+    asked = answers(monkeypatch, holding=gone)
+    f, b = Finder(s), s.basket(1)
+    assert b
+    f.run(b, lambda step: f.check_one(b, "HELD", step))
+    assert [q for q, _ in asked] == ["holding"] and '"sell_below": 8' in asked[0][1]
+    assert (lines(s)["HELD"]["verdict"], s.cases(1)["HELD"].share) == ("sell", 7)
+
+
+def test_all_markets_are_read_and_a_company_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lists = {
+        "GBP": {"SHEL.L": "Shell plc"},
+        "USD": {"SHEL": "Shell plc", "ASML": "ASML Holding N.V.", "AAPL": "Apple Inc."},
+        "EUR": {"APC.DE": "Apple Inc", "SAP.DE": "SAP SE"},
+    }
+    limits: dict[str, float] = {}
+
+    def screen(c: Any, filters: Any, *_: Any) -> tuple[int, dict[str, str]]:
+        limits[c.code] = filters[0]["min"]
+        return 3, lists[c.code]
+
+    def read(c: Any, wanted: list[str], _: Any) -> list[Any]:
+        return [stock(x, 2 + 4 * i, price=10, currency=c.code) for i, x in enumerate(wanted)]
+
+    rates = {"GBP": 1.0, "USD": 0.75, "EUR": 0.85}
+    monkeypatch.setattr(yahoo, "screen", screen)
+    monkeypatch.setattr(yahoo, "candidates", read)
+    monkeypatch.setattr(yahoo, "index_closes", lambda _: {})
+    monkeypatch.setattr(yahoo, "rate", lambda of, _: rates[of])
+    monkeypatch.setattr(scripts, "run", lambda *_: scripts.Answer({TODAY: 8.5}, {}))
+    s = Store(tmp_path)
+    day = currencies()["GBP"].today()
+    s.create("World", "GBP", "Good ones", day, ["GBP", "USD", "EUR"])
+    s.add_asset(1, Asset("ASME.DE", "ASML Holding NV"), day)
+    s.save_rules(1, Rules(from_bio=False, filters=[Limit(field="market_cap", min=750)]).model_dump())
+    answers(monkeypatch, opinion={**GOOD, "verdict": "fits"})
+    job, scan = go(s)
+    assert job["error"] == "" and limits == {"GBP": 750, "USD": 1000, "EUR": pytest.approx(882.35, abs=0.01)}
+    assert {x["symbol"] for x in scan["stocks"]} == {"SHEL.L", "AAPL", "SAP.DE", "ASME.DE"}
+    cases = s.cases(1)
+    assert set(cases) <= {"SHEL", "AAPL.US", "SAP.DE", "ASME.DE"} and "ASME.DE" in cases
+    c = cases["ASME.DE"]  # set in euros, kept in pounds
+    assert (c.currency, c.sell_below, c.own(c.sell_below)) == ("EUR", pytest.approx(6.8), pytest.approx(8))
 
 
 def test_each_search_gets_an_equal_part() -> None:
@@ -168,7 +255,12 @@ def test_a_scan_starts_from_the_bio_and_what_is_held(s: Store, monkeypatch: pyte
     asked = answers(monkeypatch, rules=FROM_BIO)
     _, scan = go(s)
     question, prompt = asked[0]
-    assert question == "rules" and "Win export orders" in prompt and "(HELD)" in prompt
+    assert (
+        question == "rules"
+        and strategy.words(s.strategy(1)) in prompt
+        and "Win export orders" in prompt
+        and "(HELD)" in prompt
+    )
     assert not any(x in prompt for x in ("1000", "3000", "5000"))  # names only
     r, (a,) = scan["rules"], scan["rules"]["angles"]
     assert a["name"] == "cheap" and a["filters"] == [
@@ -180,7 +272,9 @@ def test_a_scan_starts_from_the_bio_and_what_is_held(s: Store, monkeypatch: pyte
     assert [q for q, _ in asked if q == "rules"] == []  # the same bio and stocks: the same filters
     s.change(1, "Exporters", "Win defence orders", "", TODAY)
     go(s)
-    assert [q for q, _ in asked if q == "rules"] == ["rules"]
+    s.save_strategy(1, {**s.strategy(1), "text": "Cheap first"}, "", TODAY)
+    go(s)
+    assert [q for q, _ in asked if q == "rules"] == ["rules"] * 2 and "Cheap first" in asked[-1][1]
 
 
 def test_filters_that_let_too_few_pass_are_widened(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,9 +284,9 @@ def test_filters_that_let_too_few_pass_are_widened(s: Store, monkeypatch: pytest
     wide = {**FROM_BIO, "angles": [{**SEARCH, "sectors": []}, wrong]}
     said = iter([{**FROM_BIO, "angles": [wrong]}, FROM_BIO, wide])
 
-    def screen(c: Any, filters: Any, sectors: list[str], industries: list[str]) -> tuple[int, list[str]]:
+    def screen(c: Any, filters: Any, sectors: list[str], industries: list[str]) -> tuple[int, dict[str, str]]:
         yahoo.query(c, filters, sectors, industries)
-        return (1, ["A.NS"]) if sectors else (6, ["A.NS", "B.NS"])
+        return (1, {"A.NS": "A"}) if sectors else (6, {"A.NS": "A", "B.NS": "B"})
 
     monkeypatch.setattr(yahoo, "screen", screen)
     asked = answers(monkeypatch, rules=lambda _: next(said))
@@ -219,6 +313,7 @@ def test_what_the_bio_does_not_ask_for_is_not_picked(s: Store, monkeypatch: pyte
             raise RuntimeError("limit reached")
         return {"out": out}
 
+    s.delete_asset(1, "B")  # followed since that scan, and then no longer asked about
     monkeypatch.setattr(finder, "TOGETHER", 1)
     answers(monkeypatch, belongs=fails)
     _, scan = go(s)  # what the other question found is kept
@@ -274,9 +369,29 @@ def test_the_pages_routes(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:
         make_app(s, background=False), base_url="http://127.0.0.1:8770", headers={"X-Baskets": "1"}
     )
     x = web.get("/api/baskets/1/find").json()
-    assert x["rules"]["stocks"] == 10 and "HELD.NS" in x["added"] and not x["stale"]
-    s.record(1, "money_in", TODAY, 10, TODAY)
-    assert web.get("/api/baskets/1/find").json()["stale"]
+    assert x["rules"]["stocks"] == 10 and "HELD.NS" in x["added"]
+    how = {
+        "text": "Cheap and growing",
+        "value": 3,
+        "trend": 0,
+        "note": "Why not",
+        "max_share": 25,
+        "part_shares": True,
+    }
+    assert web.post("/api/baskets/1/strategy", json=how).json() == {"ok": True}
+    b = web.get("/api/baskets/1").json()
+    assert (b["strategy"]["value"], b["strategy"]["growth"], b["limits"]["max_share"]) == (3, 1, 25)
+    assert b["changelog"][0]["type"] in ("event", "strategy") and b["to_do"] == b["now"]["to_do"]
+    assert web.post("/api/baskets/1/strategy", json={"max_share": 200}).status_code == 400
+    none = dict.fromkeys(("value", "quality", "growth", "trend"), 0)
+    assert web.post("/api/baskets/1/strategy", json=none).status_code == 400
+    mine = {"sell_below": 90, "review": SOON, "share": 15}
+    assert web.post("/api/baskets/1/assets/HELD/case", json=mine).json() == {"ok": True}
+    assert s.cases(1)["HELD"].by == "you" and s.cases(1)["HELD"].verdict == "stands"
+    web.post("/api/baskets/1/assets/HELD/case", json={"claude": True})
+    assert (s.cases(1)["HELD"].by, s.cases(1)["HELD"].sell_below) == ("Claude", 90)
+    assert web.post("/api/baskets/1/assets/ZZZ/case", json=mine).status_code == 404
+    assert web.post("/api/baskets/1/assets/ZZZ/check").status_code == 400
     assert web.post("/api/baskets/1/find/rules", json={"from_bio": False, "sectors": []}).status_code == 400
     assert (
         web.post(

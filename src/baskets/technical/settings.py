@@ -38,7 +38,5 @@ def claude_config() -> dict[str, str]:
 
 
 def load(store: Store) -> Settings:
-    c = claude_config()
-    return Settings(
-        **{"command": c["command"], "model": c["model"], "effort": c["effort"], **store.settings()}
-    )
+    c, saved = claude_config(), store.settings()
+    return Settings(**{k: saved.get(k, c[k]) for k in Settings.model_fields})

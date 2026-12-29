@@ -1,7 +1,7 @@
 # Stock Baskets
 
 Build and watch baskets of stocks held for weeks to months. You buy and sell at your own broker and record it here; the app shows
-growth against an index and what each stock contributed. For each basket it scans the market and makes a plan of what to buy, hold and sell, checked by Claude. Alerts and timing are still to be built: see [docs/plan.md](docs/plan.md).
+growth against an index and what each stock contributed. For each basket Claude finds stocks by your strategy, with prices to buy and sell at, and the app says every day what to do. What is new to do can come to your phone. Next: [docs/plan.md](docs/plan.md).
 
 ## Set up
 
@@ -31,14 +31,26 @@ Start `claude` in this folder with the app running, and allow the `baskets` MCP 
 ## Buy in several markets
 
 Under "Edit", choose where a basket buys (London, US, Germany, India) and what it is compared with: up to 5 indexes, stocks or funds, or none. Prices are converted to the basket's
-currency. For a stock from another market, record the total that your broker shows. "Find stocks" searches only the home market of the currency for now.
+currency. For a stock from another market, record the total that your broker shows.
 
-## Find stocks for a basket
+## Run a basket
 
-Write a bio, then "Find stocks". You get a plan for the whole basket: what to sell, trim, buy and hold, with amounts, and Claude's comparison of the stocks. It takes a few minutes.
-Stocks that you added but have not bought are looked at too. Set the limits (stocks to hold, most in one stock and in one sector, cash to keep) above the button.
-Write why you buy with each trade, without amounts: each scan checks whether that reason still stands.
-You can set the filters yourself instead. The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
+1. Write a bio: what it is after.
+2. Under "Strategy", write how it decides, or let Claude draft it from the bio, and set your limits. Switch on parts of a share if your broker sells them.
+3. "Find stocks", in some minutes. Its picks are then followed under "Now".
+4. Open "Now" once a day or less. "To do" says what to sell, trim, look at and buy, with amounts. Trade at your broker and record it from there. Write why, without amounts: each check asks whether that reason still stands.
+5. When a stock says "Look closer", a price or its review day was reached or something is unclear: read why, and "Ask Claude again" for today's news.
+
+On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours. "Find stocks" again whenever you have cash or doubts.
+The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
+
+## Get alerts on your phone
+
+1. Settings, "Turn on alerts".
+2. Install the ntfy app on the phone and subscribe to the topic shown there. Keep its name to yourself: anyone who has it can read the messages.
+3. "Send a test".
+
+Alerts come while the markets of a basket are open and the Mac is awake. Before the market of a stock you hold opens, Claude also reads its news, which uses some of your Claude limit every day. The Alerts page lists all of them.
 
 ## Show a basket in Wealth Atlas
 

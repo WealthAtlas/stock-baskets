@@ -1,6 +1,7 @@
 label: Pound sterling
 market: UK, London
 timezone: Europe/London
+hours: ["08:00", "16:30"]  # of trading, there
 suffix: .L
 start_with: [GBP, USD, EUR]  # the markets that a new basket buys in, until the user chooses
 indexes:  # offered first when choosing one; a new basket starts with the first
