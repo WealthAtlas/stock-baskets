@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-// Served by the wealth-runner at http://127.0.0.1:8770/.
+// Published at https://wealthatlas.github.io/baskets/: .github/workflows/deploy.yml builds with that base.
 export default defineConfig({
   base: '/',
   plugins: [react()],

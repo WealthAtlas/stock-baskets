@@ -15,7 +15,7 @@ if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mo
 const relay = createRelay({
   port: 47616,
   token: readFileSync(file, 'utf8').trim(),
-  origins: ['http://127.0.0.1:8770'],
+  origins: ['https://wealthatlas.github.io', 'http://127.0.0.1:8770'],
 });
 const server = new McpServer({ name: 'baskets', version: '1.0.0' }, { instructions: INSTRUCTIONS });
 register(server, relay);

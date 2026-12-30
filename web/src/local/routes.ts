@@ -43,7 +43,7 @@ import {
   yahooSymbol,
   type Market,
 } from './markets';
-import { NoAnswer } from './net';
+import { codeState, NoAnswer, saveCode } from './net';
 import { unread } from './news';
 import { angleOf, readPlan, rulesOf } from './plans';
 import { refresh } from './prices';
@@ -545,15 +545,7 @@ async function showAlerts() {
     rows: rows.slice(0, 200),
     checked: lastOf((await store.watched()).values()),
     late: await watch.late(),
-    phone: Boolean(await watch.topic()),
   };
-}
-
-async function testPhone() {
-  const to = await watch.topic();
-  if (!to) throw new Refused('Alerts to the phone are off');
-  await watch.send(to, 'Stock Baskets', 'This is a test. Alerts reach this phone.');
-  return ok;
 }
 
 /** What went wrong in the pages themselves. */
@@ -682,6 +674,11 @@ const ROUTES: Record<string, Route> = {
     return ok;
   },
 
+  'POST /baskets/:id/discuss': async ({ id }) => {
+    await find(id);
+    await claude.discuss(id);
+    return ok;
+  },
   'POST /baskets/:id/analyze': analyze,
   /** Of what is held. */
   'POST /baskets/:id/news': async ({ id }) => {
@@ -697,11 +694,6 @@ const ROUTES: Record<string, Route> = {
   'POST /baskets/:id/find/add/:symbol': addFound,
 
   'GET /alerts': showAlerts,
-  'POST /phone': async ({ body }) => {
-    await watch.turn(body.on === true);
-    return ok;
-  },
-  'POST /phone/test': testPhone,
 
   'GET /logs': ({ query }) =>
     logs.show({
@@ -717,12 +709,16 @@ const ROUTES: Record<string, Route> = {
   'GET /settings': async () => ({
     settings: await claude.settings(),
     models: claude.MODELS,
-    topic: await watch.topic(),
     backup: await backup.state(),
+    runner: codeState(),
     claude_code: bridge.state(),
   }),
   'POST /settings': async ({ body }) => {
-    await claude.saveSettings({ model: text(body, 'model'), effort: text(body, 'effort') });
+    await claude.saveSettings({
+      command: text(body, 'command'),
+      model: text(body, 'model'),
+      effort: text(body, 'effort'),
+    });
     return ok;
   },
   'POST /settings/try-claude': claude.attempt,
@@ -731,7 +727,12 @@ const ROUTES: Record<string, Route> = {
     bridge.save(text(body, 'code'));
     return ok;
   },
-  'GET /backup/state': backup.state,
+  /** From the file `code` of the runner, or '' to take it out. */
+  'POST /runner-code': async ({ body }) => {
+    await saveCode(text(body, 'code'));
+    return ok;
+  },
+  'GET /backup/state': async () => ({ ...(await backup.state()), runner: codeState() }),
   'GET /backup': async () => ({ at: (await backup.last())?.at ?? null }),
   'POST /backup': async () => {
     await backup.save();
@@ -754,6 +755,9 @@ export class Failed extends Error {
     super(message);
   }
 }
+
+/** They get a code, which is not for the logs. */
+const SECRET = ['/runner-code', '/claude-code'];
 
 /** `by`: who asked, for the logs. */
 export async function answer<T>(
@@ -779,7 +783,7 @@ export async function answer<T>(
     void logs.note(by, `${method} ${address}: ${said}`, {
       level,
       ms: performance.now() - start,
-      request: body,
+      request: SECRET.includes(address) ? undefined : body,
       response,
     });
   try {

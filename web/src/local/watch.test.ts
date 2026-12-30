@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { askFrom } from './prices';
 import { MARKETS, momentIn, todayIn } from './markets';
 import { read } from './scripts';
-import { due, message } from './watch';
+import { due } from './watch';
 
 const at = (text: string) => Date.parse(`2026-${text}:00Z`);
 
@@ -29,18 +29,6 @@ test('the hours and the day at an exchange, in summer too', () => {
   const evening = new Date('2026-12-29T19:00:00Z');
   expect(todayIn(MARKETS.INR, evening)).toBe('2026-12-30');
   expect(todayIn(MARKETS.USD, evening)).toBe('2026-12-29');
-});
-
-test('a long message fits, the most urgent first', () => {
-  const many = Array.from({ length: 20 }, (_, n) => ({
-    symbol: `S${n}`,
-    verdict: 'buy',
-    text: 'é'.repeat(400),
-  }));
-  const text = message([...many, { symbol: 'Z', verdict: 'sell', text: 'Fraud' }], new Map());
-  expect(text.startsWith('Sell: Z. Fraud')).toBe(true);
-  expect(new TextEncoder().encode(text).length).toBeLessThan(4096);
-  expect(text).toContain('more in the app');
 });
 
 test('only missing days are asked for', () => {

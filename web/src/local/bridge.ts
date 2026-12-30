@@ -11,7 +11,7 @@ const CODE = 'claude-code.code';
 const SAID = 'claude-code.said';
 /** How mcp/relay.js closes when the code is wrong. */
 const REFUSED = 4001;
-/** What the tools use. The topic of the phone, backups and logs are not for them. */
+/** What the tools use. Settings, backups and logs are not for them. */
 const OPEN = /^\/(baskets(\/|$)|stocks\?|figures\?|templates\?|scripts\/try$)/;
 
 const read = (key: string) => localStorage.getItem(key) ?? '';

@@ -9,14 +9,20 @@ import * as opinion from '../advisor/opinion';
 import * as rules from '../advisor/rules';
 import { newCase } from '../business/case';
 import { addDays } from '../business/days';
+import { asked as askedClaude } from './claude';
 import { db } from './db';
 import * as finder from './finder';
 import * as jobs from './jobs';
 import { MARKETS, todayIn } from './markets';
+import { madeUp } from './madeUp';
 import { NoAnswer, runner } from './net';
 import * as store from './store';
 
 vi.mock('./net', async original => ({ ...(await original<object>()), runner: vi.fn() }));
+vi.mock('./yahooCalls', async () => {
+  const { runner } = await import('./net');
+  return { yahoo: (x: object) => runner('/yahoo', x) };
+});
 
 const today = todayIn(MARKETS.INR);
 const soon = addDays(today, 40);
@@ -73,7 +79,6 @@ function chart(symbol: string) {
 const returns: Record<string, number> = { 'A.NS': 0.3, 'B.NS': 0.2, 'HELD.NS': 0.1 };
 
 let open: boolean;
-const answers: object[] = [];
 /** With no lock of an earlier page. */
 function openPage() {
   const locks = new Set<string>();
@@ -99,26 +104,12 @@ function openPage() {
 
 beforeEach(async () => {
   openPage();
+  askedClaude.length = 0;
   vi.stubGlobal('location', { origin: 'http://127.0.0.1:8770' });
   asked = [];
   claude = { belongs: { out: [] }, opinion: fits, holding: stands, comparison: shares() };
-  vi.mocked(runner).mockImplementation(async (path, body) => {
-    if (!open) return new Promise(() => undefined);
-    const x = (body ?? {}) as Record<string, string & string[]>;
-    if (path === '/script') return { ok: { prices: { [today]: 10 } } };
-    if (path === '/ask') {
-      const kind = kindOf.get(x.system)!;
-      asked.push([kind, x.prompt]);
-      return { job: String(answers.push({ kind, prompt: x.prompt }) - 1) };
-    }
-    if (path.startsWith('/ask/')) {
-      const { kind, prompt } = answers[Number(path.slice(5))] as { kind: string; prompt: string };
-      const its = claude[kind];
-      const answer =
-        typeof its === 'function' ? await (its as (prompt: string) => object)(prompt) : its;
-      if (answer instanceof Error) return { state: 'failed', error: answer.message };
-      return { state: 'done', searches: 1, answer };
-    }
+  const yahoo = (given: object) => {
+    const x = given as Record<string, string & string[]>;
     if (x.call === 'chart') return chart(x.symbol);
     if (x.call === 'quote')
       return {
@@ -144,8 +135,17 @@ beforeEach(async () => {
       const quotes = ['A.NS', 'B.NS'].map(symbol => ({ symbol, longName: symbol[0] }));
       return { finance: { result: [{ total: 2, quotes }] } };
     }
-    throw new NoAnswer(`Not made up: ${path} ${x.call}`);
-  });
+    throw new NoAnswer(`Not made up: ${x.call}`);
+  };
+  const said = async (system: string, prompt: string) => {
+    const kind = kindOf.get(system)!;
+    asked.push([kind, prompt]);
+    const its = claude[kind];
+    return typeof its === 'function' ? (its as (prompt: string) => object)(prompt) : its;
+  };
+  const made = madeUp({ claude: said, yahoo, script: () => ({ ok: { prices: { [today]: 10 } } }) });
+  vi.mocked(runner).mockImplementation((async (path, body) =>
+    open ? made(path, body) : new Promise(() => undefined)) as typeof runner);
 
   await db.delete();
   await db.open();

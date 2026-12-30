@@ -1,10 +1,17 @@
-/** What the page calls outside itself: the wealth-runner on this Mac, and ntfy for the phone. */
+/**
+ * What the page calls outside itself: the wealth-runner on this Mac, which runs programs, calls addresses and saves to the disk as
+ * it is told. It asks for a code, because it does anything for who has it.
+ */
+import { Refused } from '../business/changes';
 
 const RUNNER = 'http://127.0.0.1:8771';
+/** In this browser only: never in a backup, or in the hands of a price script. */
+const CODE = 'runner-code';
+const REFUSED = 'runner-refused';
 
 /** The runner, or who it asked, said no or can't be reached. The text is for the user. */
 export class NoAnswer extends Error {
-  /** `status`: what the runner answered; none when it was not reached. */
+  /** `status`: what was answered; none when it was not reached. */
   constructor(
     message: string,
     readonly status?: number
@@ -13,17 +20,17 @@ export class NoAnswer extends Error {
   }
 }
 
-export async function runner<T>(path: string, body?: object): Promise<T> {
+async function send<T>(path: string, code: string, body?: object): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(
-      RUNNER + path,
-      body && {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }
-    );
+    r = await fetch(RUNNER + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: `Bearer ${code}`,
+        ...(body && { 'Content-Type': 'application/json' }),
+      },
+      body: body && JSON.stringify(body),
+    });
   } catch {
     throw new NoAnswer(
       'The runner on this Mac is not reachable. Start it with wealth-runner/install.sh'
@@ -34,18 +41,28 @@ export async function runner<T>(path: string, body?: object): Promise<T> {
   return answer;
 }
 
-/** The topic is in the body and not in the address. */
-export async function ntfy(topic: string, title: string, message: string): Promise<void> {
-  let r: Response;
+export async function runner<T>(path: string, body?: object): Promise<T> {
+  const code = localStorage.getItem(CODE);
+  if (!code) throw new NoAnswer('The runner needs its code: put it in Settings', 401);
   try {
-    r = await fetch('https://ntfy.sh/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic, title, message }),
-      signal: AbortSignal.timeout(20_000),
-    });
+    return await send<T>(path, code, body);
   } catch (e) {
-    throw new NoAnswer(`ntfy did not take the message: ${(e as Error).message}`);
+    if (e instanceof NoAnswer && e.status === 401) localStorage.setItem(REFUSED, 'yes');
+    throw e;
   }
-  if (!r.ok) throw new NoAnswer(`ntfy did not take the message: it answered ${r.status}`);
+}
+
+/** `refused`: the code that is there is not the right one. */
+export const codeState = () => ({
+  on: Boolean(localStorage.getItem(CODE)),
+  refused: Boolean(localStorage.getItem(REFUSED)),
+});
+
+/** Tried first. '' takes it out. */
+export async function saveCode(typed: string): Promise<void> {
+  const code = typed.trim();
+  if (/[^\x21-\x7e]/.test(code)) throw new Refused('That is not the code');
+  if (code) await send('/check', code);
+  localStorage.setItem(CODE, code);
+  localStorage.removeItem(REFUSED);
 }

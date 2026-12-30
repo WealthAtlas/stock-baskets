@@ -1,5 +1,6 @@
 import { Alert, Button, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { moment, usePoll, usePost, type BackupState } from './api';
 import { Section } from './ui';
 
@@ -34,6 +35,13 @@ function Offer() {
 /** On every page: an empty browser is one click away from the last backup, and a backup that fails is told. */
 export function BackupNotice() {
   const { data } = usePoll<BackupState>('/backup/state', 60_000);
+  if (data && (!data.runner.on || data.runner.refused))
+    return (
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        Without the code of the wealth-runner there are no new prices, no Claude and no backups.{' '}
+        <Link to="/settings">Put it in Settings</Link>
+      </Alert>
+    );
   if (data?.empty) return <Offer />;
   return data?.error ? (
     <Alert severity="warning" sx={{ mb: 3 }}>
@@ -42,7 +50,13 @@ export function BackupNotice() {
   ) : null;
 }
 
-export function BackupSection({ state, again }: { state: BackupState; again: () => void }) {
+export function BackupSection({
+  state,
+  again,
+}: {
+  state: Omit<BackupState, 'runner'>;
+  again: () => void;
+}) {
   const { data, error, reload } = usePoll<{ at: string | null }>('/backup', 3_600_000);
   const save = usePost();
   const [sure, setSure] = useState(false);

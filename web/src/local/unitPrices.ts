@@ -16,10 +16,10 @@ export async function sendUnitPrices(): Promise<void> {
       const [events, closes] = await Promise.all([store.events(b.id), store.prices(b.id)]);
       const x = summary(events, closes, new Map(), todayIn(MARKETS[b.currency]));
       if (x.unit_price === null || x.as_of === null) continue;
-      const now = { basket: b.id, price: x.unit_price, currency: b.currency, as_of: x.as_of };
+      const now = { price: x.unit_price, currency: b.currency, as_of: x.as_of };
       const text = JSON.stringify(now);
       if (sent.get(b.id) === text) continue;
-      await runner('/unit-price', now);
+      await runner(`/store/unit-price/${b.id}`, now);
       sent.set(b.id, text);
     }
     failed = '';

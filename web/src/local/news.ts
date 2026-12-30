@@ -54,7 +54,6 @@ export async function readAll(run: Run): Promise<void> {
     })
   );
   await watch.look(b, Date.now()); // what it found is told at once
-  await watch.sendNew();
   if (errors.size) {
     const [why] = errors.values();
     throw new Error(`The news of ${[...errors.keys()].join(', ')} could not be read. ${why}`);

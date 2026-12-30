@@ -1,5 +1,5 @@
 /**
- * Yahoo's figures and screener, through the wealth-runner: the only file that knows their names. Not an official API: it can
+ * Yahoo's figures and screener, through the wealth-runner: the only file that knows the names in its answers. Not an official API: it can
  * break without notice, and a basket's growth doesn't depend on it. Every percentage here is in percent.
  */
 import type { Angle } from '../advisor/rules';
@@ -10,7 +10,7 @@ import type { Candidate, Figures } from '../business/ranking';
 import { INDUSTRIES } from './industries';
 import { call, note } from './logs';
 import type { Market } from './markets';
-import { runner } from './net';
+import { yahoo } from './yahooCalls';
 
 /** Candidates in one scan, the largest companies first. Also the most that Yahoo gives at once. */
 export const MOST = 250;
@@ -95,9 +95,9 @@ interface Quote extends Info {
 
 /** One page of the screener, the largest companies first. */
 export async function ask(q: Query, offset: number): Promise<{ total: number; quotes: Quote[] }> {
-  const { finance } = await runner<{
+  const { finance } = await yahoo<{
     finance: { result: { total: number; quotes: Quote[] }[] };
-  }>('/yahoo', { call: 'screen', query: q, offset, size: MOST });
+  }>({ call: 'screen', query: q, offset, size: MOST });
   return finance.result[0];
 }
 
@@ -131,7 +131,7 @@ interface Chart {
 /** Daily, up to now. */
 async function chart(symbol: string, days: number): Promise<Chart> {
   const to = Math.floor(Date.now() / 1000);
-  const said = await runner<{ chart: { result: Chart[] } }>('/yahoo', {
+  const said = await yahoo<{ chart: { result: Chart[] } }>({
     call: 'chart',
     symbol,
     from: to - days * DAY,
@@ -266,8 +266,8 @@ export const figures = (symbol: string) =>
     `figures of ${symbol}`,
     async () => {
       const [summary, quotes] = await Promise.all([
-        runner<{ quoteSummary: { result: Info[] } }>('/yahoo', { call: 'summary', symbol }),
-        runner<{ quoteResponse: { result: Quote[] } }>('/yahoo', {
+        yahoo<{ quoteSummary: { result: Info[] } }>({ call: 'summary', symbol }),
+        yahoo<{ quoteResponse: { result: Quote[] } }>({
           call: 'quote',
           symbols: [symbol],
         }),
@@ -294,7 +294,7 @@ export async function candidates(
   for (let i = 0; i < symbols.length; i += TOGETHER)
     try {
       const some = symbols.slice(i, i + TOGETHER);
-      const said = await runner<{ quoteResponse: { result: Quote[] } }>('/yahoo', {
+      const said = await yahoo<{ quoteResponse: { result: Quote[] } }>({
         call: 'quote',
         symbols: some,
       });
@@ -308,7 +308,7 @@ export async function candidates(
       const quote = quotes.get(symbol);
       if (!quote) throw new Refused(`Yahoo doesn't know ${symbol}`);
       const [summary, prices] = await Promise.all([
-        runner<{ quoteSummary: { result: Info[] } }>('/yahoo', { call: 'summary', symbol }),
+        yahoo<{ quoteSummary: { result: Info[] } }>({ call: 'summary', symbol }),
         chart(symbol, 731).catch(() => null), // its figures are still worth something
       ]);
       const figures = read(symbol, merge(summary.quoteSummary.result[0], quote));

@@ -20,7 +20,6 @@ through the runner, and on 30 December 2026 it read the same 896 figures of 36 s
 | The same, older | NSE `https://nsearchives.nseindia.com/content/historical/EQUITIES/2017/DEC/cm22DEC2017bhav.csv.zip` | That one day |
 | Headlines | Google News RSS `https://news.google.com/rss/search?q=<name>+when:2d&hl=en-IN&gl=IN&ceid=IN:en` | Answers for one company |
 | US accounts, long history | SEC `https://data.sec.gov/api/xbrl/...` | Apple's net income, back to 2007 |
-| Alerts to a phone | [ntfy](https://docs.ntfy.sh/publish/) | Documentation only. No message sent |
 
 ## Watch out for
 
@@ -38,4 +37,3 @@ through the runner, and on 30 December 2026 it read the same 896 figures of 36 s
 - **Test price rules on the NSE daily files, not on today's Nifty 500 list.** That list leaves out companies that failed or fell out, which flatters every result.
 - **Index figures leave out dividends**, so count the basket's dividends apart when comparing.
 - **Terms of use** of Yahoo, NSE and Google News for personal use were not read.
-- **ntfy topics are readable by anyone who knows the name.** Use a long random one, and send no amounts or quantities.

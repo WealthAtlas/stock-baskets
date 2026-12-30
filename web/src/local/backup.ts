@@ -5,12 +5,13 @@
 import { Refused } from '../business/changes';
 import { db, KEPT, OF_JOB } from './db';
 import { call, note } from './logs';
-import { runner } from './net';
+import { NoAnswer, runner } from './net';
 import { now } from './store';
 
 /** Of the tables: the version of db.ts. */
 const VERSION = 1;
 const DAY = 86_400_000;
+const PLACE = '/store/stock-baskets';
 
 export interface Backup {
   app: 'stock-baskets';
@@ -53,7 +54,7 @@ export async function save(): Promise<void> {
     await call(
       'Backup',
       'To the disk',
-      () => runner('/backup', backup),
+      () => runner(PLACE, backup),
       () => 'written'
     );
     await db.notes.bulkPut([
@@ -76,8 +77,13 @@ export async function saveWhenDue(): Promise<void> {
 
 /** The last one on the disk. */
 export async function last(): Promise<{ at: string; backup: Backup } | null> {
-  const x = await runner<{ at: string | null; backup?: unknown }>('/backup');
-  return x.at === null ? null : { at: x.at, backup: checked(x.backup) };
+  try {
+    const { at, value } = await runner<{ at: string; value: unknown }>(PLACE);
+    return { at, backup: checked(value) };
+  } catch (e) {
+    if (e instanceof NoAnswer && e.status === 404) return null;
+    throw e;
+  }
 }
 
 function checked(x: unknown): Backup {

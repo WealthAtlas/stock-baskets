@@ -3,7 +3,9 @@
  * so that a broken script gives an error and never a wrong price.
  */
 import { isDay, type Day } from '../business/days';
-import { runner } from './net';
+import source from '../../../configs/run-script.mjs?raw';
+import { ONLY_NOW } from './jobs';
+import { result } from './programs';
 
 /** What went wrong, for the user. */
 export class ScriptError extends Error {}
@@ -45,6 +47,30 @@ export function read(answer: unknown, since: Day, until: Day): Answer {
   };
 }
 
+/** Node with the network and nothing else: no files, no other programs, no settings. The code of the runner is a file too. */
+const LOCKED = ['--permission', '--allow-net', '--input-type=module', '-e', source];
+const TIMEOUT = 120_000;
+
+/** `{ok: what the script gave}`, or `{error}` for the user. */
+export async function start(
+  script: string,
+  from: Day,
+  to: Day,
+  timeout = TIMEOUT
+): Promise<{ ok?: unknown; error?: string }> {
+  const input = JSON.stringify({ script, from, to });
+  const program = { program: 'node', args: LOCKED, input, timeout, env: {} };
+  const { stdout, stderr, stopped } = await result(ONLY_NOW, 'script', program);
+  if (stopped === 'time')
+    return { error: `The script did not finish in ${timeout / 1000} seconds` };
+  if (stopped) return { error: 'The script gave too much' };
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    return { error: `The script stopped without an answer. ${stderr.trim().slice(-300)}` };
+  }
+}
+
 /** The prices and splits from `since` to `until`. Throws, also when the prices are in another currency. */
 export async function run(
   script: string,
@@ -52,11 +78,7 @@ export async function run(
   until: Day,
   currency: string
 ): Promise<Answer> {
-  const said = await runner<{ ok?: unknown; error?: string }>('/script', {
-    script,
-    from: since,
-    to: until,
-  });
+  const said = await start(script, since, until);
   if (said.error !== undefined) throw new ScriptError(said.error);
   const answer = read(said.ok, since, until);
   if (answer.currency && answer.currency !== currency)

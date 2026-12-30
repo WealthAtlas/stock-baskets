@@ -17,16 +17,16 @@ advises, the user buys and sells by hand at their own broker and records it here
 | UI | `web/src/`, `pages/` | pages draw what the routes answer |
 | Claude's tools | `mcp/` | the way from Claude Code to the open page |
 
-There is no server. The data is in the user's browser at `http://127.0.0.1:8770`; what a page can't do is done by `../wealth-runner`.
+There is no server. The data is in the user's browser at `https://wealthatlas.github.io/baskets/`; what a page can't do is done by `../wealth-runner`.
 
 ## Build fast
 
 The shared way of working (plan first, then build fast; tests; docs) is in the workspace's `../CLAUDE.md`, which loads by itself. Only what is different here is below.
 
 - **Copy what works** from `../intraday-trading` (checks) and `../wealth-atlas` (look, charts), and trim it. Never import from them, and never change them for this app.
-- **Look at a changed page** with made-up baskets in a headless browser or at `pnpm --dir web dev`, not in the user's browser. Keep it from writing to `/backup` of the runner: a made-up backup would be
+- **Look at a changed page** with made-up baskets in a headless browser or at `pnpm --dir web dev`, not in the user's browser. Keep it from writing to `/store` of the runner: a made-up backup would be
   the one that the user is offered.
-- **Expensive mistakes here:** figures, the user's saved data, alerts.
+- **Expensive mistakes here:** figures, the user's saved data, alerts, and the code of the runner: who gets it runs anything on the Mac.
 
 ## Rules
 
@@ -36,7 +36,7 @@ The shared way of working (plan first, then build fast; tests; docs) is in the w
 - **Figures come from code.** Claude never works out growth, P/E or any other figure; it is given them.
 - **Unknown is shown as unknown**, never as 0 or a guess. A missing price must not look like a loss or set off an alert.
 - **Every change to a basket is an event that stays**: what, when and why. Growth and holdings are worked out from the events.
-- **An alert says what to do and why**, and is sent once, not at every check.
+- **An alert says what to do and why**, and is told once, not at every check.
 - **A price that is reached asks for a look, never a sale.** Decisions take days, not minutes.
 - **Don't call a score or Claude's judgement proven.** Neither has been tested; the pages say so.
 - **A saved price of a past day never changes**, except by the user. Prices come from each asset's script or an upload, never from a source built into the app.
@@ -54,5 +54,5 @@ The shared way of working (plan first, then build fast; tests; docs) is in the w
 ## Working on it
 
 - **The checks run by themselves when you finish** (`ops/check.mjs`, only for what changed).
-- The running app is `web/dist`: `pnpm --dir web build` updates it, so build only what passed the checks and is finished.
+- **A push to `main` publishes the app** (`.github/workflows/deploy.yml`), so push only what is finished.
 - Commit or push only when the user asks.

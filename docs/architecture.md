@@ -14,7 +14,7 @@ flowchart LR
     routes --> store[("local/store.ts: IndexedDB")]
     routes --> finder["local/finder.ts, news.ts: jobs"] --> business
     finder -.->|"its questions"| advisor["advisor/"]
-    work["local/work.ts: every 30 s"] --> watch["watch.ts: alerts"] --> ntfy["ntfy: phone"]
+    work["local/work.ts: every 30 s"] --> watch["watch.ts: alerts"]
     routes --> net["local/net.ts"]
     finder --> net
     work --> net
@@ -35,7 +35,7 @@ Decide which part a change belongs to before writing it.
 |---|---|---|---|
 | Business | `web/src/business/` | Growth, holdings, contributions, uploaded prices, scoring stocks, the case of each and what to do now | Itself (lint) |
 | Claude's questions | `web/src/advisor/` | One file per question: instructions, data, shape of the answer | Itself, types of `business/` |
-| Technical | `web/src/local/` | Database (Dexie), prices, alerts, backups, scans, news, Yahoo and Claude through the runner, and `routes.ts`, which answers what the pages ask | Everything but the pages. Only `net.ts` and `bridge.ts` call out |
+| Technical | `web/src/local/` | Database (Dexie), prices, alerts, backups, scans, news, Yahoo and Claude through the runner, and `routes.ts`, which answers what the pages ask | Everything but the pages. Only `net.ts` (the runner) and `bridge.ts` (Claude Code) call out |
 | UI | `web/src/`, `pages/` | Pages draw what `api()` answers. They work out no figure | |
 | Claude's tools | `mcp/` | One question to the open page each, no rules | Nothing of `web/` |
 
@@ -53,7 +53,9 @@ subject: a second one gets its own file and a row here.
 | What an event may do; correcting one | `changes` | `store` |
 | Tables, a new version of the database | | `db`, `store` |
 | Backups | | `backup` |
-| Prices: when asked, running a script, a template | `upload` | `prices`, `scripts`, `configs/scripts/` |
+| The runner and its code; a program run on the Mac | | `net`; `programs` |
+| Yahoo: its addresses and session; what its answers mean | | `yahooCalls`; `yahoo` |
+| Prices: when asked, running a script, a template | `upload` | `prices`, `scripts`, `configs/run-script.mjs`, `configs/scripts/` |
 | A scan: searches, order of the steps | `ranking` (score, shortlist, pick) | `finder`, `yahoo`, `market` |
 | Going on with a scan after the page was closed | | `jobs` |
 | The prices and day to act at: what is allowed, reached, kept | `case` | `store` |
@@ -61,7 +63,7 @@ subject: a second one gets its own file and a row here.
 | What Claude is asked | `web/src/advisor/` (one file per question) | `claude` (how it is asked, its settings) |
 | Stock names while typing | | `stocks` |
 | A currency, its market and indexes | | `markets` |
-| Alerts: what is new; when to look, the phone | `alerts` | `watch` |
+| Alerts: what is new; when to look | `alerts` | `watch` |
 | An analysis: what is held and followed, without a scan | `ranking` (`score`) | `finder` (`analyze`) |
 | The news of what is held | `case` (`hear`) | `news` |
 | What runs by itself while the page is open | | `work` |
@@ -80,12 +82,13 @@ subject: a second one gets its own file and a row here.
 
 ## Stack
 
-React, TypeScript, MUI, MUI X Charts and Dexie with `pnpm`; Node 25+ for the tools and the checks. The runner serves `web/dist` at `http://127.0.0.1:8770`.
+React, TypeScript, MUI, MUI X Charts and Dexie with `pnpm`; Node 25+ for the tools and the checks. A push to `main` that changes `web/` or `configs/` is checked, built
+and published by `.github/workflows/deploy.yml` to the public repo `WealthAtlas/baskets`, which is `https://wealthatlas.github.io/baskets/`. Never edit that repo by hand.
 
 ```sh
 node ops/check.mjs                  # every check, side by side, only for what changed. Runs by itself when Claude finishes
 pnpm --dir web dev                  # http://localhost:5173, which has its own empty database
-pnpm --dir web build                # updates the running app: reload the page
+pnpm --dir web build                # only to try a build: the published one is made by the workflow
 ```
 
 `ops/check.mjs` also breaks each changed line of the code that works out figures (`MONEY`) on purpose, and wants a test that fails for it.
@@ -93,10 +96,14 @@ pnpm --dir web build                # updates the running app: reload the page
 
 ## The data
 
-- **It is in the browser, by address.** Under `localhost` or another port the page is empty, so the address stays `http://127.0.0.1:8770`.
+- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/baskets/`; under any other, and on any other device, the page is empty. Wealth Atlas is at the same origin, so
+  names in `localStorage`, IndexedDB and `navigator.locks` must not be the same as there, and clearing the data of the site clears both apps. Its service worker leaves `/baskets` alone (its `vite.config.ts`).
 - **A backup is written to the Mac** (`~/Library/Application Support/wealth-runner/backups/stock-baskets/`) within a minute of each change, and once a day for the prices. The runner keeps the last
   10, and the last of each of 30 days. An empty database is never written, and offers the last backup. A restore writes what was there first.
 - **A new version of the tables** is a version in `local/db.ts` with its upgrade, and `VERSION` in `local/backup.ts` with a way to read an older backup.
+- **The runner does anything for who has its code,** so the code is only in this browser's `localStorage`: never in a backup, a log or a price script. A price script can use the network, so it can call the runner, but
+  can't read the code. Nothing that others wrote (a script, a web page, Claude's answer) may run in this page. A value script of Wealth Atlas can read the code and the baskets, because it runs at the
+  same origin: accepted for one simple address (the user's choice, 30 December 2026).
 - `navigator.storage.persist()` asks Chrome not to clear it.
 - **One tab does the work** (`navigator.locks`), or two would ask and send twice.
 - **What takes minutes is a job** (`local/jobs.ts`). Every answer that it got from outside is saved, so a page closed halfway starts the job from the top, with the same answers, and asks only
@@ -140,7 +147,7 @@ The one piece of maths that everything rests on. Holdings, value and unit price 
 
 ## Prices
 
-An asset's script runs in the runner, in its own Node process with the network and nothing else, for at most 2 minutes. `local/scripts.ts` checks its answer:
+An asset's script runs on the Mac, in its own Node process with the network and nothing else, for at most 2 minutes: `local/scripts.ts` has the runner start it, locked down, and checks its answer:
 
 ```js
 exports.getPrices = async (from, to) => ({
@@ -232,8 +239,7 @@ flowchart LR
 - **Neither the score nor Claude's judgement has been tested on past data**, and the page says so. Claude's can't be: a model may remember how the past turned out. Every scan and case is saved, to
   judge them later (`plan.md`).
 - **Time:** 3 minutes 15 seconds for 251 companies in three markets and 15 checks, at effort `medium` (one scan, 29 December 2026): reading 40 s, checks 2 minutes.
-- **The command that runs Claude** is in the runner's `settings.json` and names its provider: `claude-personal` alone uses the one that was used last, and on 29 December 2026 that was not Anthropic.
-  Model and effort are on the Settings page.
+- **The command that runs Claude** is written on the Settings page; `local/claude.ts` adds the arguments that leave it web search and nothing else. It names its provider: `claude-personal` alone uses the one that was used last, and on 29 December 2026 that was not Anthropic.
 
 ## Analyzing a basket
 
@@ -261,13 +267,13 @@ flowchart LR
 - **Both ends prove that they know a code** (`mcp/.token`, made at the first start, put in the page's Settings once): a price script may use the network, and could play the page or Claude.
 - **The port (47616) is taken by the first question and given back 2 minutes after the last,** so that a session that only develops keeps no other from the baskets. Two at the same time can't.
 - **The page looks for it every 3 seconds,** by the clock of a worker: the browser slows down the timers of a page behind the terminal. A question waits 20 seconds for the page.
-- One tab answers, and a second browser never takes its place. Phone topic, backups and logs are not for Claude.
+- One tab answers, and a second browser never takes its place. Settings, backups and logs are not for Claude.
 
 The skills in `.claude/skills/` say what to do with them: `basket-find`, `basket-record`, `basket-review`.
 A new tool is a route in `web/src/local/routes.ts` and an entry in `mcp/tools.js`.
 
-"Discuss with Claude" on a basket (`discuss` in `web/src/api.ts`) asks the `wealth-runner` repo's service on `127.0.0.1:8771` to open a terminal with
-`/basket-review` for it. The page sends only the task and the basket's id. Its command is in that repo's `settings.json`, not on the Settings page here.
+"Discuss with Claude" on a basket (`discuss` in `web/src/local/claude.ts`) asks the `wealth-runner` repo's service on `127.0.0.1:8771` to open a terminal with
+`/basket-review` for it. The page makes the command, with the one from Settings.
 
 ## Alerts
 
@@ -283,23 +289,19 @@ minutes after a close, later when the page was closed then. `business/alerts.ts`
   3 times on a day is an alert. Every answer is kept (table `news`).
 - **No price to act on** sets off nothing and ends nothing. Nor does a basket without a known value.
 - **What came and went while the page was closed is not told:** an alert is about what to do now.
-- **Saved first, then sent**, one message for each basket. What ntfy did not take is tried again at the next look, and dropped when it is over by then. An answer that got lost can send a message twice.
-- **ntfy.sh is public:** the topic is all that protects it. So it is random, new each time it is turned on, never in the logs, and the message has the names of basket and stock, what to do and why, never amounts
-  or quantities. It counts only at the address where it was turned on: a copy of the database sends nothing. Limits (docs.ntfy.sh/publish, 29 December 2026): 4,096 bytes a message, 250 messages a
-  day, kept 12 hours for a phone that is off.
 - **A watcher that stopped must be noticed:** the Alerts page shows the last look and says when one is overdue. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
-  an alert. A page that is not open can't tell the phone.
+  an alert. Nothing is told while the page is closed.
 
 ## Wealth Atlas
 
 The page gives each new unit price to the `wealth-runner` (`web/src/local/unitPrices.ts`), which keeps the last one and answers also when the page is closed:
-`GET /unit-price/<basket>` gives `{"price": 112.4, "currency": "INR", "as_of": "2026-12-29"}`, only to the origins of its settings. The Wealth Atlas asset is market-priced, with units recorded and this value script:
+`GET /store/unit-price/<basket>` gives `{"at": …, "value": {"price": 112.4, "currency": "INR", "as_of": "2026-12-29"}}`, without the code only to the guests of its settings. The Wealth Atlas asset is market-priced, with units recorded and this value script:
 
 ```js
 exports.getValue = async function () {
-  const r = await fetch('http://127.0.0.1:8771/unit-price/1');
+  const r = await fetch('http://127.0.0.1:8771/store/unit-price/1');
   if (!r.ok) throw new Error('Stock Baskets has no price');
-  return (await r.json()).price;
+  return (await r.json()).value.price;
 };
 ```
 

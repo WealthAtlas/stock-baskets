@@ -412,8 +412,16 @@ export interface Finder {
 }
 
 export interface Settings {
+  /** what runs Claude Code, with its own arguments */
+  command: string;
   model: string;
   effort: string;
+}
+
+/** The code that the wealth-runner asks for. `refused`: it is not the right one. */
+export interface RunnerCode {
+  on: boolean;
+  refused: boolean;
 }
 
 /** Of the page's own database, on the disk of this Mac. */
@@ -425,14 +433,14 @@ export interface BackupState {
   backed_up: string | null;
   /** why the last try failed, or '' */
   error: string;
+  runner: RunnerCode;
 }
 
 export interface SettingsPage {
   settings: Settings;
   models: string[];
-  /** where the messages to the phone go; '' when they are off */
-  topic: string;
-  backup: BackupState;
+  backup: Omit<BackupState, 'runner'>;
+  runner: RunnerCode;
   /** may Claude Code use the page? `said`: when it was last connected, 'refused' when the code was wrong, or '' */
   claude_code: { on: boolean; said: string };
 }
@@ -448,7 +456,6 @@ export interface AlertRow {
   at: string;
   /** the day on which there was nothing to do any more */
   gone: string | null;
-  sent: string | null;
 }
 
 export interface Alerts {
@@ -456,7 +463,6 @@ export interface Alerts {
   /** the last look */
   checked: string | null;
   late: boolean;
-  phone: boolean;
 }
 
 /** Answered in the page itself, from its own database: `local/routes.ts`. */
@@ -464,28 +470,6 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
   const { answer } = await import('./local/routes');
   void sendProblems();
   return answer<T>(method ?? (body === undefined ? 'GET' : 'POST'), path, body);
-}
-
-const RUNNER = 'http://127.0.0.1:8771/open';
-
-/** Asks the `wealth-runner` on this computer to open Claude Code on a basket. It knows the command and the prompt. */
-export async function discuss(basketId: number): Promise<void> {
-  let answer: Response;
-  try {
-    answer = await fetch(RUNNER, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task: 'basket-review', id: basketId }),
-    });
-  } catch {
-    throw new Error(
-      'The runner on this Mac is not reachable. Start it with wealth-runner/install.sh'
-    );
-  }
-  if (!answer.ok) {
-    const { error } = (await answer.json()) as { error: string };
-    throw new Error(`Claude did not open: ${error}`);
-  }
 }
 
 /** GET `path` now and every `ms`; `reload()` fetches again at once. */

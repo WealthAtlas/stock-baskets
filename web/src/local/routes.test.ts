@@ -4,7 +4,8 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { addDays } from '../business/days';
 import { db } from './db';
 import { MARKETS, todayIn } from './markets';
-import { NoAnswer, runner } from './net';
+import { madeUp } from './madeUp';
+import { runner } from './net';
 import { answer } from './routes';
 import { match, search } from './stocks';
 
@@ -37,12 +38,10 @@ const trade = (more: object = {}) =>
 beforeEach(async () => {
   vi.stubGlobal('navigator', { locks: { request: (_: string, work: () => unknown) => work() } });
   vi.stubGlobal('location', { origin: 'http://127.0.0.1:8770' });
-  vi.mocked(runner).mockImplementation(async (path, body) => {
-    const { script } = body as { script: string };
-    if (path !== '/script') throw new NoAnswer('no network');
-    if (script === 'bad') return { error: 'source is down' };
-    return { ok: { prices: { [YESTERDAY]: 100, [TODAY]: 110 }, currency: 'INR' } };
-  });
+  const good = { ok: { prices: { [YESTERDAY]: 100, [TODAY]: 110 }, currency: 'INR' } };
+  vi.mocked(runner).mockImplementation(
+    madeUp({ script: x => (x === 'bad' ? { error: 'source is down' } : good) }) as typeof runner
+  );
   await db.delete();
   await db.open();
   await answer('POST', '/baskets', { name: 'One', currency: 'INR', bio: 'x' });
@@ -131,4 +130,21 @@ test('a stock is found by its symbol first, then by the largest, in every market
   expect(await found('asml', 'GBP', 'USD', 'EUR')).toEqual(['ASML.US', 'ASME.DE']);
   expect(await found('asme.de', 'GBP', 'USD')).toEqual([]);
   expect(await found('vod', 'GBP', 'INR')).toEqual(['VOD']); // one that is out of reach
+});
+
+test('a code is never in the logs or a backup', async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, x: string) => kept.set(k, x),
+    removeItem: (k: string) => kept.delete(k),
+  });
+  vi.stubGlobal('fetch', async () => new Response('{"ok":true}'));
+  await answer('POST', '/runner-code', { code: 's3cret' });
+  await answer('POST', '/claude-code', { code: 's3cret' });
+  vi.stubGlobal('fetch', async () => new Response('{"error":"wrong"}', { status: 401 }));
+  await expect(answer('POST', '/runner-code', { code: 'x-s3cret' })).rejects.toThrow('wrong');
+  expect([...kept.values()].filter(x => x === 's3cret')).toHaveLength(2);
+  await vi.waitFor(async () => expect(await db.logs.count()).toBeGreaterThanOrEqual(3));
+  for (const t of db.tables) expect(JSON.stringify(await t.toArray())).not.toContain('s3cret');
 });

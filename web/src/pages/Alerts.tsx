@@ -38,7 +38,6 @@ const COLUMNS: Column<AlertRow>[] = [
   },
   { head: 'Why', cell: a => <Box sx={{ minWidth: 240 }}>{a.text}</Box> },
   { head: 'State', cell: a => line(a.gone ? `Over since ${day(a.gone)}` : 'To do') },
-  { head: 'To your phone', cell: a => line(a.sent ? moment(a.sent) : 'Not sent') },
 ];
 
 /** Everything the app told the user, once for each cause. */
@@ -56,11 +55,6 @@ export default function Alerts() {
             {d.late && (
               <Alert severity="warning">
                 A look at your baskets is overdue, so alerts may be missing. See the Logs page.
-              </Alert>
-            )}
-            {!d.phone && (
-              <Alert severity="info">
-                Alerts are shown only here. <Link to="/settings">Turn them on for your phone</Link>
               </Alert>
             )}
             <Typography variant="body2" color="text.secondary">

@@ -542,20 +542,13 @@ export const saveAlerts = (
 ) =>
   write(
     async () => {
-      await db.alerts.bulkAdd(
-        x.fresh.map(a => ({ ...a, basket_id: basketId, at, gone: null, sent: null }))
-      );
+      await db.alerts.bulkAdd(x.fresh.map(a => ({ ...a, basket_id: basketId, at, gone: null })));
       for (const id of x.back) await db.alerts.update(id, { gone: null });
       for (const id of x.over) await db.alerts.update(id, { gone: today });
       await db.watched.put({ basket_id: basketId, at });
     },
     x.fresh.length + x.back.length + x.over.length > 0
   );
-
-export const alertsSent = (ids: number[], at: string) =>
-  write(async () => {
-    for (const id of ids) await db.alerts.update(id, { sent: at });
-  });
 
 export const watched = async () =>
   new Map((await db.watched.toArray()).map(x => [x.basket_id, x.at]));

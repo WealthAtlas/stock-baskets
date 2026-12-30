@@ -46,9 +46,14 @@ function Form({ p }: { p: SettingsPage }) {
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 Finds stocks from the bio and checks them on the web, through the Claude Code CLI.
-                Which command runs it is set in wealth-runner/settings.json.
+                “Discuss with Claude” opens the same command.
               </Typography>
             </div>
+            <Field
+              label="Command"
+              {...field('command')}
+              helperText="Such as claude-sahaj, or claude-personal --provider anthropic. A program, not an alias"
+            />
             <Stack direction="row" spacing={2}>
               <Field select label="Model" slotProps={SELECT} {...field('model')}>
                 {p.models.map(m => (
@@ -87,89 +92,42 @@ function Form({ p }: { p: SettingsPage }) {
   );
 }
 
-/** Alerts by the ntfy app. The name of the topic is all that keeps others from reading them. */
-function Phone({ topic, again }: { topic: string; again: () => void }) {
-  const turn = usePost();
-  const test = usePost();
-  const [sent, setSent] = useState(false);
-  const set = async (on: boolean) => {
-    setSent(false);
-    if (await turn.post('/phone', { on })) again();
-  };
-  return (
-    <Section title="Alerts on your phone" padded>
-      <Stack spacing={2} sx={{ maxWidth: 720 }}>
-        <Typography variant="body2" color="text.secondary">
-          While this page is open, the app looks at your baskets every 30 minutes while their
-          markets are open. What is new under To do is sent through ntfy.sh, a free public service:
-          the names of the basket and the stock, what to do and why, never amounts. Anyone who knows
-          the topic can read it.
-        </Typography>
-        {topic ? (
-          <>
-            <Typography variant="body2">
-              Install the ntfy app on your phone and subscribe to this topic:
-            </Typography>
-            <Typography sx={{ overflowWrap: 'anywhere', userSelect: 'all', fontWeight: 600 }}>
-              {topic}
-            </Typography>
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Button
-                variant="outlined"
-                loading={test.busy}
-                onClick={async () => {
-                  setSent(false);
-                  setSent(Boolean(await test.post('/phone/test', {})));
-                }}
-              >
-                Send a test
-              </Button>
-              <Button loading={turn.busy} onClick={() => set(false)}>
-                Turn off
-              </Button>
-              {sent && (
-                <Typography variant="body2">Sent. It should be on your phone now.</Typography>
-              )}
-            </Stack>
-          </>
-        ) : (
-          <div>
-            <Button variant="outlined" loading={turn.busy} onClick={() => set(true)}>
-              Turn on alerts
-            </Button>
-          </div>
-        )}
-        {(turn.err || test.err) && <Alert severity="error">{turn.err || test.err}</Alert>}
-      </Stack>
-    </Section>
-  );
-}
-
-/** Lets a session of Claude Code in this repo work with the baskets. */
-function ClaudeCode({ on, said, again }: { on: boolean; said: string; again: () => void }) {
+/** A code that this browser keeps, to paste once. */
+function Code(p: {
+  title: string;
+  about: string;
+  on: boolean;
+  /** of the file that has the code */
+  file: string;
+  refused: boolean;
+  path: string;
+  again: () => void;
+}) {
   const [code, setCode] = useState('');
   const { busy, err, post } = usePost();
   const save = async (x: string) => {
-    if (await post('/claude-code', { code: x })) {
+    if (await post(p.path, { code: x })) {
       setCode('');
-      again();
+      p.again();
     }
   };
-  const last = said ? `Last connected ${moment(said)}.` : 'It has not connected yet.';
+  const works = p.on && !p.refused;
   return (
-    <Section title="Claude Code" padded>
+    <Section title={p.title} padded>
       <Stack spacing={2} sx={{ maxWidth: 720 }}>
         <Typography variant="body2" color="text.secondary">
-          A session of Claude Code in the stock-baskets folder, also the one that “Discuss with
-          Claude” opens, reads and changes the baskets of this browser while this page is open. It
-          needs the code in stock-baskets/mcp/.token once.
-          {on && said !== 'refused' && ` It is on. ${last}`}
+          {p.about}
         </Typography>
-        {said === 'refused' && (
-          <Alert severity="error">The code is not the one in mcp/.token. Paste it again.</Alert>
+        {!works && (
+          <Typography variant="body2">
+            Copy the code once, in a terminal: <code>pbcopy &lt; {p.file}</code>
+          </Typography>
+        )}
+        {p.on && p.refused && (
+          <Alert severity="error">The code is not the right one. Paste it again.</Alert>
         )}
         {err && <Alert severity="error">Not saved: {err}</Alert>}
-        {on && said !== 'refused' ? (
+        {works ? (
           <div>
             <Button loading={busy} onClick={() => save('')}>
               Turn off
@@ -199,6 +157,41 @@ function ClaudeCode({ on, said, again }: { on: boolean; said: string; again: () 
   );
 }
 
+function RunnerSection({ p, again }: { p: SettingsPage; again: () => void }) {
+  const about =
+    'The wealth-runner on this Mac gets the prices, runs Claude and writes the backups for this page. It runs what it is told, so it asks for a code.';
+  return (
+    <Code
+      title="Wealth runner"
+      about={p.runner.on && !p.runner.refused ? `${about} It is on.` : about}
+      file="~/Library/Application\ Support/wealth-runner/code"
+      path="/runner-code"
+      {...p.runner}
+      again={again}
+    />
+  );
+}
+
+/** Lets a session of Claude Code in this repo work with the baskets. */
+function ClaudeCode({ p, again }: { p: SettingsPage; again: () => void }) {
+  const { on, said } = p.claude_code;
+  const refused = said === 'refused';
+  const last = said ? `Last connected ${moment(said)}.` : 'It has not connected yet.';
+  const about =
+    'A session of Claude Code in the stock-baskets folder, also the one that “Discuss with Claude” opens, reads and changes the baskets of this browser while this page is open.';
+  return (
+    <Code
+      title="Claude Code"
+      about={on && !refused ? `${about} It is on. ${last}` : about}
+      file="stock-baskets/mcp/.token"
+      path="/claude-code"
+      on={on}
+      refused={refused}
+      again={again}
+    />
+  );
+}
+
 export default function Settings() {
   const { data, error, reload } = usePoll<SettingsPage>('/settings', 3_600_000);
   return (
@@ -207,9 +200,10 @@ export default function Settings() {
       <Loaded data={data} error={error}>
         {p => (
           <>
-            <Phone topic={p.topic} again={reload} />
+            {/* every page and the work beside them start again with the code */}
+            <RunnerSection p={p} again={() => location.reload()} />
             <BackupSection state={p.backup} again={reload} />
-            <ClaudeCode {...p.claude_code} again={reload} />
+            <ClaudeCode p={p} again={reload} />
             <Form p={p} />
           </>
         )}

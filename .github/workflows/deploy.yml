@@ -1,0 +1,44 @@
+name: Build and deploy to wealthatlas.github.io/baskets
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'configs/**', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run quality
+      - run: pnpm test:run
+      # 404.html: GitHub answers with it for an address that only the app knows
+      - run: pnpm exec vite build --base=/baskets/ && cp dist/index.html dist/404.html && touch dist/.nojekyll
+      - uses: peaceiris/actions-gh-pages@373f7f263a76c20808c831209c920827a82a2847 # v3
+        with:
+          external_repository: WealthAtlas/baskets
+          publish_branch: main
+          publish_dir: web/dist
+          deploy_key: ${{ secrets.BASKETS_DEPLOY_KEY }}
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com

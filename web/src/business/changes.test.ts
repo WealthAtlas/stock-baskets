@@ -108,7 +108,6 @@ describe('an alert', () => {
     text: '',
     at: '',
     gone,
-    sent: null,
   });
   const found = (...symbols: string[]) => symbols.map(symbol => ({ symbol, cause: 'review' }));
   const told = (saved: Alert[], now: string[], unsure: string[] = []) => {

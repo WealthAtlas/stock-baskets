@@ -14,8 +14,6 @@ export interface Alert {
   at: string;
   /** the day on which the cause was over */
   gone: Day | null;
-  /** to the phone */
-  sent: string | null;
 }
 
 type Found = Pick<Alert, 'symbol' | 'cause'>;

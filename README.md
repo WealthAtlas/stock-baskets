@@ -1,19 +1,20 @@
 # Stock Baskets
 
 Build and watch baskets of stocks held for weeks to months. You buy and sell at your own broker and record it here; the app shows
-growth against an index and what each stock contributed. For each basket Claude finds stocks by your strategy, with prices to buy and sell at, and the app says every day what to do. What is new to do can come to your phone. Next: [docs/plan.md](docs/plan.md).
+growth against an index and what each stock contributed. For each basket Claude finds stocks by your strategy, with prices to buy and sell at, and the app says every day what to do. What is new to do is an alert. Next: [docs/plan.md](docs/plan.md).
 
 ## Set up
 
-Needs `pnpm`, Node 25 or later, and [wealth-runner](https://github.com/WealthAtlas/wealth-runner) cloned beside this repo:
+The app is at <https://wealthatlas.github.io/baskets/>. On the Mac it needs `pnpm`, Node 25 or later, and [wealth-runner](https://github.com/WealthAtlas/wealth-runner) cloned beside this repo:
 
 ```sh
-pnpm --dir web install && pnpm --dir web build     # again after pulling code, then reload the page
 pnpm --dir mcp install                             # for Claude Code
-../wealth-runner/install.sh                        # once: it serves the page and does what a page can't
+../wealth-runner/install.sh                        # once: it does what a page can't
 ```
 
-Open <http://127.0.0.1:8770>, always this address: the data belongs to it. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
+Once in each browser, `pbcopy < ~/Library/Application\ Support/wealth-runner/code` and paste it in Settings, Wealth runner. It lets the page run things on this Mac: give it to nothing else.
+
+Chrome may ask once to let the site reach this computer: allow it. Use always the same browser: the data is in it, and another device opens an empty app. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
 
 ## Your data
 
@@ -46,15 +47,12 @@ currency. For a stock from another market, record the total that your broker sho
 On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours.
 
 **Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
-Claude's model and effort are under Settings, where "Save and try Claude" shows whether it works. The command that runs it is in `../wealth-runner/settings.json`.
+The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
 
-## Get alerts on your phone
+## Alerts
 
-1. Settings, "Turn on alerts".
-2. Install the ntfy app on the phone and subscribe to the topic shown there. Keep its name to yourself: anyone who has it can read the messages.
-3. "Send a test".
-
-Alerts come while the page is open and the markets of a basket are too. "Read the news" under "What to do" has Claude look for news of what you hold. The Alerts page lists all of them.
+While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do and lists it on the Alerts page. "Read the news" under "What to do" has Claude look for
+news of what you hold.
 
 ## Show a basket in Wealth Atlas
 

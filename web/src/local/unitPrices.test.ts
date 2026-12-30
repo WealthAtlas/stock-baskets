@@ -20,8 +20,8 @@ test('Wealth Atlas gets a changed unit price once, and never an unknown one', as
   await store.recordBuy(id, buy, today, true, asset);
   await store.uploadPrices(id, 'VOD', new Map([[today, 110]]), today);
   const price = (price: number) => [
-    '/unit-price',
-    { basket: id, price, currency: 'GBP', as_of: today },
+    `/store/unit-price/${id}`,
+    { price, currency: 'GBP', as_of: today },
   ];
   vi.mocked(runner).mockRejectedValueOnce(new NoAnswer('not reached'));
   await sendUnitPrices();

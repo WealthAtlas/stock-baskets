@@ -128,7 +128,7 @@ export function createRelay({
     throw new Error(
       wrongCode
         ? 'The code in Settings, Claude Code of the Stock Baskets page is not the one in mcp/.token'
-        : 'The Stock Baskets page is not connected. The user opens it at http://127.0.0.1:8770, and once puts the code from mcp/.token in Settings, Claude Code'
+        : 'The Stock Baskets page is not connected. The user opens it at https://wealthatlas.github.io/baskets/, and once puts the code from mcp/.token in Settings, Claude Code'
     );
   }
 
