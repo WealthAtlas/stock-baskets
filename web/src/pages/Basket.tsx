@@ -1,7 +1,7 @@
-import { Button, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Alert, Button, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { usePoll, type Basket } from '../api';
+import { discuss, usePoll, type Basket } from '../api';
 import { Loaded, PageHead } from '../ui';
 import { Changelog } from './Changelog';
 import { Working } from './Check';
@@ -24,7 +24,20 @@ type TabName = keyof typeof TABS;
 
 function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void }) {
   const [open, setOpen] = useState<Open | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState('');
   const close = () => setOpen(null);
+  const talk = async () => {
+    setOpening(true);
+    setProblem('');
+    try {
+      await discuss(b.id);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setOpening(false);
+    }
+  };
   const props = {
     basket: b,
     onClose: close,
@@ -53,7 +66,11 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
         <Button onClick={show('money')}>Capital or dividend</Button>
         <Button onClick={show('strategy')}>Strategy</Button>
         <Button onClick={show('bio')}>Edit</Button>
+        <Button loading={opening} onClick={() => void talk()}>
+          Discuss with Claude
+        </Button>
       </PageHead>
+      {problem && <Alert severity="error">{problem}</Alert>}
       <Typography variant="body2" sx={{ maxWidth: '80ch', whiteSpace: 'pre-wrap' }}>
         <b>Bio:</b> {b.bio || 'none yet. Write what this basket is after, under Edit.'}
       </Typography>

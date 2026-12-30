@@ -490,6 +490,26 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
   return r.json() as Promise<T>;
 }
 
+const LAUNCHER = 'http://127.0.0.1:8771/open';
+
+/** Asks the `claude-launcher` on this computer to open Claude Code on a basket. It knows the command and the prompt. */
+export async function discuss(basketId: number): Promise<void> {
+  let answer: Response;
+  try {
+    answer = await fetch(LAUNCHER, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: 'basket-review', id: basketId }),
+    });
+  } catch {
+    throw new Error('Claude launcher is not reachable. Start it with claude-launcher/install.sh');
+  }
+  if (!answer.ok) {
+    const { error } = (await answer.json()) as { error: string };
+    throw new Error(`Claude did not open: ${error}`);
+  }
+}
+
 /** GET `path` now and every `ms`; `reload()` fetches again at once. */
 export function usePoll<T>(path: string, ms: number) {
   const [data, setData] = useState<T | null>(null);
