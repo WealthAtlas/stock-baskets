@@ -591,6 +591,12 @@ def make_app(store: Store, background: bool = True) -> FastAPI:
         find_stocks.start_check(basket_id, symbol)
         return {"ok": True}
 
+    @api.get("/api/baskets/{basket_id}/assets/{symbol}/company")
+    def company(basket_id: int, symbol: str) -> dict[str, Any]:
+        b, _ = find(basket_id)
+        found: dict[str, Any] = ask_yahoo(lambda: find_stocks.company(b, symbol))
+        return found
+
     @api.get("/api/baskets/{basket_id}/assets/{symbol}/chart")
     def stock_chart(basket_id: int, symbol: str) -> list[dict[str, Any]]:
         _, c = find(basket_id)

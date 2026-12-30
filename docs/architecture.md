@@ -65,6 +65,7 @@ subject: a second one gets its own file and a row here.
 | Dashboard; list of baskets; one basket; one stock; alerts; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Alerts`, `Logs`, `Settings` |
 | The tabs of a basket: What to do; Find stocks; Performance; Changelog, of a stock too | `pages/Now`; `Find`; `Results`; `Changelog` |
 | What Claude found, and how far it is | `pages/Check` |
+| What a company does and its figures, on the page of a stock | `pages/Company`, from `Finder.company` |
 | Forms | `pages/dialogs`, `StrategyDialog`, `CaseDialog`, `StockPicker` |
 | Routes; sidebar; colours and type; charts; shared pieces | `App`; `Layout`; `theme`; `Chart`; `ui` |
 | Server types, calls, number formats; errors in the page, sent to the logs | `api`; `log` |
@@ -204,7 +205,7 @@ flowchart LR
   and then the stock is not picked. The score only decides which stocks Claude looks at.
 - **What belongs** (`advisor/belongs.py`): Claude sees name, industry and business of the best 30, 15 in one question. When this fails, the scan goes on and says so.
 - **Shortlist:** 1.5 times the free places, 6 to 20 stocks, a third of them in one sector at most, none that moves with something held or before it (correlation over 0.8).
-- **Checks:** each stock once, 8 at a time: does something speak against buying (`advisor/opinion.py`), or does the reason in the notes of the buys still stand (`advisor/holding.py`)? Both set the
+- **Checks:** each stock once, 8 at a time: does something speak against buying, is it hyped, or cheap because its business is being worn away (`advisor/opinion.py`), or does the reason in the notes of the buys still stand (`advisor/holding.py`)? Both set the
   prices and the day (`advisor/levels.py`). One stock can be checked again alone, in under a minute; that keeps its share.
 - **Comparison** (`advisor/comparison.py`): one question over all of them, without web search, says how much of the basket each deserves, 0 for no place. When it fails, a new stock waits
   without a share and a held one keeps the one it had.

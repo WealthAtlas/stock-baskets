@@ -20,6 +20,7 @@ import { Empty, Loaded, PageHead, Section, signColor, Stat, StatRow, type Figure
 import { CaseDialog } from './CaseDialog';
 import { Changelog } from './Changelog';
 import { Check, Working } from './Check';
+import { CompanySection } from './Company';
 import { Level } from './Now';
 import { PricesDialog, StockDialog, TradeDialog } from './dialogs';
 
@@ -206,6 +207,7 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
           )}
         </Stack>
       </Section>
+      {a.kind.toLowerCase() === 'stock' && <CompanySection id={b.id} symbol={symbol} />}
       <Loaded data={chart.data} error={chart.error}>
         {rows => (
           <Grid container spacing={3}>

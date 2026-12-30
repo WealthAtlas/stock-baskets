@@ -101,6 +101,8 @@ def measures(c: Candidate) -> dict[str, float | None]:
         "above_50d": (prices[-1] / fmean(prices[-50:]) - 1) * 100 if len(prices) >= 50 else None,
         "change_1m": change(MONTH, 0),
         "change_3m": change(3 * MONTH, 0),
+        "change_6m": change(YEAR // 2, 0),
+        "change_12m": change(YEAR, 0),
         "under_52w_high": (prices[-1] / max(prices[-YEAR:]) - 1) * 100 if len(prices) >= YEAR else None,
         "volatility": volatility(moves := list(returns(c.closes).values())),
         "usual_daily_move": stdev(moves[-3 * MONTH :]) * 100 if len(moves) >= 3 * MONTH else None,
@@ -132,6 +134,24 @@ def usual(candidates: Sequence[Candidate], figures: Sequence[str]) -> dict[str, 
             if (x := c.figures.get(f)) is not None and (sector := c.figures.get("sector")):
                 known.setdefault(sector, {}).setdefault(f, []).append(x)
     return {s: {f: median(xs) for f, xs in by.items() if len(xs) >= PEERS} for s, by in known.items()}
+
+
+# the multiples, which `measures` keeps upside down
+MULTIPLES = {"pe": "earnings_yield", "pb": "book_yield", "ev_to_ebitda": "ebitda_yield"}
+
+
+def sector_medians(among: Sequence[Mapping[str, float | None]]) -> dict[str, float]:
+    """The median of each measure among the companies of one sector, where enough are known. A multiple is of those that have one: a loss has no P/E."""
+    out = {}
+    for name in {k for m in among for k in m}:
+        known = [x for m in among if (x := m.get(name)) is not None]
+        if len(known) >= PEERS:
+            out[name] = median(known)
+    for name, upside_down in MULTIPLES.items():
+        known = [100 / x for m in among if (x := m.get(upside_down))]
+        if len(known) >= PEERS:
+            out[name] = median(known)
+    return out
 
 
 def percentile(x: float, among: Sequence[float]) -> float:

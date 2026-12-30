@@ -34,6 +34,7 @@ STANDS: dict[str, Any] = {"news": [], "sources": [], "verdict": "stands", "summa
 GOOD: dict[str, Any] = {
     "news": [],
     "for_it": [],
+    "price_view": "fair",
     "against_it": [],
     "sources": [],
     "verdict": "skip",

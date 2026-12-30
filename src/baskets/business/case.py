@@ -19,6 +19,7 @@ class Case:
     day: date  # of the check, or of the user's change
     verdict: str = ""  # fits, wait, skip of a stock to buy; stands, unclear, broken of one that is held; "" is not checked
     summary: str = ""
+    price_view: str = ""  # of a stock to buy: is it dear, hyped, fair or cheap, and why
     news: tuple[str, ...] = ()
     for_it: tuple[str, ...] = ()
     against_it: tuple[str, ...] = ()
@@ -138,6 +139,7 @@ def hear(old: Case | None, said: Mapping[str, Any], today: date) -> Case:
         summary=said["summary"],
         news=tuple(said["news"]),
         sources=tuple(said["sources"]),
+        price_view="",
         for_it=(),
         against_it=(),
         error="",

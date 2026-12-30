@@ -30,10 +30,12 @@ from baskets.business.ranking import (
     Row,
     correlation,
     in_turns,
+    measures,
     pick,
     price_levels,
     returns,
     score,
+    sector_medians,
     shortlist,
     usual,
     volatility,
@@ -294,6 +296,7 @@ class Market:
             base,
             verdict=said["verdict"],
             summary=said["summary"],
+            price_view=said.get("price_view", ""),
             news=tuple(said["news"]),
             for_it=tuple(said.get("for_it", ())),
             against_it=tuple(said.get("against_it", ())),
@@ -467,6 +470,7 @@ class Finder:
         return {
             **asdict(r),
             "currency": market.found[r.symbol].figures["currency"],
+            "industry": market.found[r.symbol].figures.get("industry") or "",
             "own": market.own.get(r.symbol, ""),
             "opinion": market.answers.get(r.symbol),
             "opinion_error": market.errors.get(r.symbol, ""),
@@ -539,6 +543,27 @@ class Finder:
         if s in market.errors:
             raise RuntimeError(market.errors[s])
         self.store.save_cases(basket["id"], {symbol: market.case(s)})
+
+    def company(self, basket: dict[str, Any], symbol: str) -> dict[str, Any]:
+        """What a company does and its figures as Yahoo has them now, beside the medians of its sector in the last scan."""
+        home = currencies()[basket["currency"]]
+        s, c = yahoo_symbol(home, symbol), place(home, symbol)[0]
+        found = yahoo.candidates(c, [s], lambda _: None)
+        if not found:
+            raise RuntimeError(f"Yahoo gave no figures for {symbol}")
+        f = found[0].figures
+        scan = self.last_scan(basket["id"])
+        same = [x["measures"] for x in (scan or {"stocks": []})["stocks"] if x["sector"] == f.get("sector")]
+        return {
+            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            **{k: f.get(k) or "" for k in ("sector", "industry", "business")},
+            "currency": f["currency"],
+            "results_expected": f.get("results_expected"),
+            "loss": (f.get("earnings_per_share") or 0) < 0,
+            "figures": {**measures(found[0]), **{k: f.get(k) for k in FIGURES if k != "results_expected"}},
+            "medians": sector_medians(same) if f.get("sector") else {},
+            "medians_at": scan["at"] if scan else None,
+        }
 
     def last_scan(self, basket_id: int) -> dict[str, Any] | None:
         x = self.store.last_scan(basket_id)

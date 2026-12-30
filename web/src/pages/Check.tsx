@@ -21,6 +21,11 @@ export function Check({ o, error }: { o: Opinion | null; error?: string }) {
   return (
     <Typography variant="body2" component="div" sx={{ minWidth: 240, maxWidth: 560 }}>
       <b>{CHECK[o.verdict]}.</b> {o.summary}
+      {o.price_view && (
+        <div>
+          <b>The price:</b> {o.price_view}
+        </div>
+      )}
       <details>
         <summary>News and reasons</summary>
         {[

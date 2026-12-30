@@ -238,7 +238,10 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
         )}
         <br />
         {x.name}
-        {[x.sector, x.angles.length > 0 && `Found by: ${x.angles.join(', ')}`]
+        {[
+          [x.sector, x.industry].filter(Boolean).join(', '),
+          x.angles.length > 0 && `Found by: ${x.angles.join(', ')}`,
+        ]
           .filter(Boolean)
           .map(t => (
             <Typography key={String(t)} variant="caption" component="div" color="text.secondary">

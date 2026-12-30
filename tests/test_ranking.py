@@ -14,6 +14,7 @@ from baskets.business.ranking import (
     price_levels,
     returns,
     score,
+    sector_medians,
     shortlist,
 )
 
@@ -169,3 +170,11 @@ def test_the_shortlist_takes_from_every_angle_and_leaves_out_what_could_not_be_p
     assert why[cheap[0]] == "" and any(x.startswith("Not on the shortlist") for x in why.values())
     full = shortlist(rows, Basket({"H": "Cars", "I": "Cars"}, 5), moves, 6, {})
     assert full and not any(r.sector == "Cars" for r in full)
+
+
+def test_the_median_of_a_sector_leaves_losses_out_of_a_multiple() -> None:
+    some = [measures(stock(str(i), pe=10 + i, roe=i)) for i in range(9)]
+    loss = measures(stock("L", pe=None, earnings_per_share=-1, roe=None))
+    found = sector_medians([*some, loss])
+    assert found["pe"] == pytest.approx(14) and found["roe"] == 4
+    assert "pe" not in sector_medians([*some[:7], loss])  # 7 are too few

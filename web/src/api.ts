@@ -80,6 +80,7 @@ export interface Case extends Levels {
   day: string;
   verdict: Checked | '';
   summary: string;
+  price_view: string;
   news: string[];
   for_it: string[];
   against_it: string[];
@@ -307,6 +308,8 @@ export type Checked = 'fits' | 'wait' | 'skip' | 'stands' | 'unclear' | 'broken'
 export interface Opinion {
   verdict: Checked | '';
   summary: string;
+  /** of a stock to buy: is it dear, hyped, fair or cheap, and why */
+  price_view?: string;
   news: string[];
   for_it?: string[];
   against_it?: string[];
@@ -320,6 +323,8 @@ export interface Scanned {
   own: string;
   name: string;
   sector: string;
+  /** missing in a scan from before it was kept */
+  industry?: string;
   price: number | null;
   /** of its price */
   currency: string;
@@ -335,6 +340,23 @@ export interface Scanned {
   /** percent of the basket that Claude gives it */
   share: number | null;
   share_why: string;
+}
+
+/** What a company does and its figures now, beside the medians of its sector in the last scan. */
+export interface Company {
+  at: string;
+  sector: string;
+  industry: string;
+  business: string;
+  /** of its market cap */
+  currency: string;
+  results_expected: string | null;
+  /** no P/E because it makes a loss */
+  loss: boolean;
+  figures: Record<string, number | null>;
+  /** without those that too few companies have */
+  medians: Record<string, number>;
+  medians_at: string | null;
 }
 
 /** Claude on all of them side by side. */
@@ -543,7 +565,7 @@ export const whole = (x: number | null | undefined, currency: string) =>
         maximumFractionDigits: 0,
       });
 
-/** Short, for a chart's axis only: ₹1.2L, £12.4K */
+/** Short, for a chart's axis and a market cap only: ₹1.2L, £12.4K */
 export const compact = (x: number, currency: string) =>
   x.toLocaleString(currency === 'INR' ? 'en-IN' : 'en-GB', {
     style: 'currency',
@@ -559,6 +581,9 @@ export const pct = (x: number | null | undefined) =>
 
 /** A part of the whole: 11.2% */
 export const share = (x: number | null | undefined) => (x == null ? '—' : `${x.toFixed(1)}%`);
+
+/** A multiple, such as a P/E: 18.4 */
+export const times = (x: number | null | undefined) => (x == null ? '—' : x.toFixed(1));
 
 /** A part of the growth, in percentage points: +2.3 */
 export const points = (x: number | null | undefined) => (x == null ? '—' : pct(x).replace('%', ''));
