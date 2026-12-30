@@ -1,7 +1,4 @@
-/**
- * What the pages ask, answered in the browser. Each route checks the input, calls the code and returns its answer, as the
- * Python server did: same names, same answers.
- */
+/** What the pages and Claude's tools ask. Each route checks the input, calls the code and returns its answer. */
 import { put, Unusable } from '../advisor/model';
 import * as advice from '../advisor/strategy';
 import { COUNTS, words, type Strategy } from '../advisor/strategy';

@@ -2,7 +2,7 @@ import { Autocomplete, TextField, Typography } from '@mui/material';
 import { useEffect, useState, type HTMLAttributes, type Key } from 'react';
 import { api, ticker, type Found } from './api';
 
-const MOST = 5; // that a basket can be compared with, as in the server
+const MOST = 5; // that a basket can be compared with, as in local/routes.ts
 
 /** Stocks of these markets by a part of the name or symbol, for an Autocomplete. `known` is offered before anything is typed. */
 function useStocks({

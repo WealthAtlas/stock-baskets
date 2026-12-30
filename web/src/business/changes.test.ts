@@ -28,6 +28,12 @@ describe('what may be recorded', () => {
       why(IN, BUY, ev(3, '04', 'sell', 400, 'A', 6), ev(4, '05', 'dividend', 5, 'A'))
     ).not.toThrow();
     expect(why(IN, ev(2, '03', 'buy', 1000.004, 'A', 1))).not.toThrow(); // rounding
+    expect(why(IN, BUY, ev(3, '10', 'dividend', 5, 'A'))).not.toThrow(); // today
+    // on one day it counts what was recorded first, in whatever order they come
+    expect(why(IN, ev(3, '03', 'sell', 700, 'A', 6), BUY)).not.toThrow();
+    expect(why(IN, ev(3, '03', 'buy', 600, 'A', 6), ev(2, '03', 'sell', 9, 'A', 6))).toThrow(
+      'sold'
+    );
   });
 
   it('is refused with the reason', () => {
@@ -53,6 +59,7 @@ describe('what may be recorded', () => {
 
 it('finds what is missing for a buy, and leaves cash that a later event spends', () => {
   expect(missingCash([IN, BUY], BUY)).toBe(0);
+  expect(missingCash([BUY], BUY)).toBe(600);
   expect(missingCash([IN, { ...BUY, amount: 1200 }], BUY)).toBe(200);
   expect(missingCash([IN, BUY, ev(3, '05', 'buy', 700, 'B', 1)], BUY)).toBe(300);
 });

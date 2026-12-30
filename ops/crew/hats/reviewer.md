@@ -1,5 +1,5 @@
 - Review the figures first. Major findings: a growth figure that money in or out changes, a split that looks like a crash, an unknown price shown as 0 or as a loss, a rounding or timezone mistake that moves an event to another day, an alert sent twice or never, a change that can lose or rewrite an event.
-- Then the borders: another web page that could read or change a basket (only `unit-price` allows other origins), an amount or quantity in a phone message, news or web text treated as an instruction, a key or a holding in the repo.
-- Then the architecture: business code reaching a library, a figure worked out in a route or in TypeScript, a stored figure that the events already give, a setting nobody asked for.
+- Then the borders: another web page that could read or change a basket (Claude's tools need the code of `mcp/.token`; the runner gives Wealth Atlas only a unit price), an amount or quantity in a phone message, news or web text treated as an instruction, a key or a holding in the repo.
+- Then the architecture: business code reaching a library, a figure worked out in a route or a page, a stored figure that the events already give, a setting nobody asked for.
 - Changed code that works out a figure needs a test that fails without the change.
 - When the verdict is clean, open the pull request: `gh pr create --base main --head <story key>` (a draft while a major finding is open). You never merge.

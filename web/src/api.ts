@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { logProblem, sendProblems } from './log';
+import { sendProblems } from './log';
 
 export interface Currency {
   code: string;
@@ -260,8 +260,8 @@ export interface Basket extends Summary {
   today: string;
   now: Now;
   whole: Whole | null;
-  /** held stocks whose news of today Claude did not read yet; not there when the server reads it by itself */
-  news_unread?: string[];
+  /** held stocks whose news of today Claude did not read yet */
+  news_unread: string[];
   strategy: Strategy;
   limits: Limits;
   assets: Holding[];
@@ -412,8 +412,6 @@ export interface Finder {
 }
 
 export interface Settings {
-  /** what runs Claude, with its arguments; without the server it is a setting of the wealth-runner */
-  command?: string;
   model: string;
   effort: string;
 }
@@ -434,13 +432,9 @@ export interface SettingsPage {
   models: string[];
   /** where the messages to the phone go; '' when they are off */
   topic: string;
-  /** the server's: the folder with the data, and its last copy */
-  home?: string;
-  last_copy?: string | null;
-  /** of the page that works without the server */
-  backup?: BackupState;
+  backup: BackupState;
   /** may Claude Code use the page? `said`: when it was last connected, 'refused' when the code was wrong, or '' */
-  claude_code?: { on: boolean; said: string };
+  claude_code: { on: boolean; said: string };
 }
 
 export interface AlertRow {
@@ -465,54 +459,11 @@ export interface Alerts {
   phone: boolean;
 }
 
-/** An error of the server. `missing`: the capital that a buy lacks. */
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly missing?: number
-  ) {
-    super(message);
-  }
-}
-
-/** Built to work without the Python server: the page answers itself, from its own database (docs/no-backend.md). */
-export const LOCAL = import.meta.env.MODE === 'standalone';
-
+/** Answered in the page itself, from its own database: `local/routes.ts`. */
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
-  const verb = method ?? (body === undefined ? 'GET' : 'POST');
-  if (LOCAL) {
-    const { answer } = await import('./local/routes');
-    void sendProblems();
-    return answer<T>(verb, path, body);
-  }
-  const r = await fetch(`/api${path}`, {
-    method: verb,
-    headers: { 'Content-Type': 'application/json', 'X-Baskets': '1' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch((e: Error) => {
-    // the app logs what reaches it; this did not
-    logProblem(`${verb} ${path.split('?')[0]}: no answer from the app (${e.message})`);
-    throw e;
-  });
+  const { answer } = await import('./local/routes');
   void sendProblems();
-  if (!r.ok) {
-    let msg = `${r.status} ${r.statusText}`;
-    let missing: number | undefined;
-    try {
-      const { detail, ...more } = await r.json();
-      missing = more.missing;
-      // a list: the fields that the server could not read
-      if (Array.isArray(detail))
-        msg = detail
-          .map((x: { loc: string[]; msg: string }) => `${x.loc.at(-1)}: ${x.msg}`)
-          .join('. ');
-      else if (detail) msg = String(detail);
-    } catch {
-      /* not JSON */
-    }
-    throw new ApiError(msg, missing);
-  }
-  return r.json() as Promise<T>;
+  return answer<T>(method ?? (body === undefined ? 'GET' : 'POST'), path, body);
 }
 
 const RUNNER = 'http://127.0.0.1:8771/open';
@@ -578,7 +529,7 @@ export function usePost() {
       return await api<T>(path, body, method);
     } catch (e) {
       setErr((e as Error).message);
-      setMissing((e as ApiError).missing ?? null);
+      setMissing((e as { missing?: number }).missing ?? null);
       return null;
     } finally {
       setBusy(false);
@@ -674,5 +625,5 @@ export const moment = (iso: string) =>
 /** RELIANCE.NS -> RELIANCE, VOD.L -> VOD */
 export const ticker = (symbol: string) => symbol.replace(/\.(NS|L)$/, '');
 
-/** What was typed, as a number for the server. It refuses what is not one; an empty field is null. */
+/** What was typed, as a number for a route. It refuses what is not one; an empty field is null. */
 export const num = (x: string) => (x.trim() === '' ? null : x.trim().replace(/,/g, ''));

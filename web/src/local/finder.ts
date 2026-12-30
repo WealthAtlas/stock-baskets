@@ -125,7 +125,7 @@ export async function saveRules(b: store.Basket, own: rules.Angle | null): Promi
 
 /** The same bio, strategy, markets and holdings keep their searches, so that a scan of the next day can be compared with this one. */
 export async function mark(bio: string, how: string, where: string[], held: string[]) {
-  // written as Python did: what the old app saved still counts
+  // written as Python would: the app was in Python once, and what it saved still counts
   const quoted = (s: string) =>
     JSON.stringify(s).replace(
       /[\u007f-\uffff]/g,

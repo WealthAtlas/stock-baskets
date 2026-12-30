@@ -1,3 +1,3 @@
-- Follow `docs/ui.md`: the shared pieces in `ui.tsx`, the calls and formats in `api.ts`. The page draws what the server sends and works out no figure.
+- Follow `docs/ui.md`: the shared pieces in `ui.tsx`, the calls and formats in `api.ts`. The page draws what the routes answer and works out no figure.
 - Look at the change in a browser, in light and dark and on a narrow window, on your own copy of the app (see the project rules).
-- Run `uv run python ops/check.py && pnpm --dir web build` before `wealth-crew done`.
+- Run `node ops/check.mjs && pnpm --dir web build` before `wealth-crew done`.

@@ -1,12 +1,12 @@
 # How the pages look
 
 `web/CLAUDE.md` loads this for any work in `web/`, and `web/eslint.config.mjs` enforces what a linter can see. The look is Wealth Atlas's, so that the two
-apps read as one: its colours, type and glass are in `theme.ts`. The frame is `Layout.tsx`, the shared pieces are in `ui.tsx`, server calls and formats in `api.ts`.
+apps read as one: its colours, type and glass are in `theme.ts`. The frame is `Layout.tsx`, the shared pieces are in `ui.tsx`, calls and formats in `api.ts`.
 
 | To show | Use |
 |---|---|
-| Data from the server | `usePoll`, drawn inside `Loaded` |
-| A button that waits for the server | MUI `Button` with `loading`, and `usePost` |
+| Data | `usePoll`, drawn inside `Loaded` |
+| A button that waits for an answer | MUI `Button` with `loading`, and `usePost` |
 | A form | `FormDialog` with `Field`s. It stays open and says why when saving failed |
 | A table | `DataTable`: columns, rows, an empty message |
 | Choosing a stock by name; several to compare with | `StockPicker`; `ComparePicker`, through `MarketsAndIndex` |
@@ -18,7 +18,7 @@ apps read as one: its colours, type and glass are in `theme.ts`. The frame is `L
 | Nothing there yet, with the action that fills it | `Empty` |
 
 - **A new shared piece** is made at its second real use, goes into `ui.tsx`, and is added to this table.
-- **No figure is worked out in TypeScript.** It comes from the server.
+- **No page works out a figure.** It comes from `business/`, through a route.
 - **Green and red mean gain and loss only**, through `signColor`. Colours come from the theme, so that light and dark both work. A plus, minus or word says the same.
 - **Sizes** are 12, 14, 16, 20, 24, 32 and 40 px, through the theme's variants. Gaps are multiples of 8 px.
 - **One figure leads each page**, and the charts come before the tables. Glass is for bars and the strip of figures; cards, tables and forms are solid.

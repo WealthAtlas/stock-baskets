@@ -6,6 +6,7 @@ import * as comparison from '../advisor/comparison';
 import * as holding from '../advisor/holding';
 import * as news from '../advisor/news';
 import * as opinion from '../advisor/opinion';
+import * as rules from '../advisor/rules';
 import { newCase } from '../business/case';
 import { addDays } from '../business/days';
 import { db } from './db';
@@ -48,7 +49,7 @@ let claude: Record<string, Answer>;
 /** What it was asked: the question and the prompt. */
 let asked: [string, string][];
 const kindOf = new Map(
-  Object.entries({ belongs, comparison, holding, news, opinion }).map(([k, q]) => [
+  Object.entries({ belongs, comparison, holding, news, opinion, rules }).map(([k, q]) => [
     q.QUESTION.system,
     k,
   ])
@@ -98,7 +99,7 @@ function openPage() {
 
 beforeEach(async () => {
   openPage();
-  vi.stubGlobal('location', { origin: 'http://127.0.0.1:8772' });
+  vi.stubGlobal('location', { origin: 'http://127.0.0.1:8770' });
   asked = [];
   claude = { belongs: { out: [] }, opinion: fits, holding: stands, comparison: shares() };
   vi.mocked(runner).mockImplementation(async (path, body) => {
@@ -316,6 +317,106 @@ test('news changes the verdict and never the prices', async () => {
   expect((await store.news(1)).get('HELD')).toMatchObject({ error: 'limit reached' });
 });
 
+test('a failed comparison or check leaves what was known', async () => {
+  claude.comparison = shares({ HELD: 2 });
+  await go('scan');
+  claude.comparison = claude.holding = new Error('limit reached');
+  expect(await go('scan')).toBe('');
+  const scan = (await finder.lastScan(1))!;
+  expect([scan.comparison, scan.comparison_error]).toEqual([null, 'limit reached']);
+  const kept = { verdict: 'stands', share: 2, sell_below: 8, error: 'limit reached' };
+  expect(await caseOf('HELD')).toMatchObject(kept);
+});
+
+test('one stock is checked alone and keeps its share', async () => {
+  claude.comparison = shares({ HELD: 7 });
+  await go('scan');
+  claude.holding = { ...stands, verdict: 'broken', sources: ['https://a.b'] };
+  expect(await go('check', 'HELD')).toBe('');
+  expect(asked.map(([kind]) => kind)).toEqual(['holding']);
+  expect(await caseOf('HELD')).toMatchObject({ verdict: 'broken', share: 7 });
+});
+
+test('an analysis changes the cases and not the stocks', async () => {
+  await go('scan');
+  const [stocks, scan] = [await inBasket(), await finder.lastScan(1)];
+  claude.comparison = shares({ A: 0, HELD: 9 });
+  claude.holding = { ...stands, summary: 'Still fine' };
+  expect(await go('analysis')).toBe('');
+  expect(asked.map(([kind]) => kind)).not.toContain('belongs');
+  expect([await inBasket(), await finder.lastScan(1)]).toEqual([stocks, scan]);
+  expect((await caseOf('A')).share).toBe(0);
+  expect(await caseOf('HELD')).toMatchObject({ summary: 'Still fine', share: 9 });
+});
+
+test('what the bio does not ask for is not picked, and what is held stays', async () => {
+  const out = [
+    { symbol: 'A.NS', why: 'a bank' },
+    { symbol: 'HELD.NS', why: 'x' },
+    { symbol: 'MADEUP', why: '' },
+  ];
+  claude.belongs = { out };
+  await go('scan');
+  const scan = (await finder.lastScan(1))!;
+  expect(scan.stocks.find(x => x.symbol === 'A.NS')!.why_not).toBe('Not for this basket: a bank');
+  expect(asked.some(([kind, p]) => kind === 'opinion' && p.startsWith('A.NS'))).toBe(false);
+  expect(await inBasket()).toEqual(['B', 'HELD']);
+});
+
+test('searches from the bio are widened when too few pass, and kept for the same bio', async () => {
+  const pe = { field: 'pe', min: null, max: 25, why: '' };
+  const wrong = { name: 'wrong', why: '', filters: [{ ...pe, field: 'exports' }] };
+  const none = { sectors: [], industries: [] };
+  const good = { name: 'cheap', why: '', filters: [pe], ...none };
+  const said = [[{ ...wrong, ...none }], [good]];
+  claude.rules = () => ({ angles: said.shift() ?? [good], not_covered: ['export orders'] });
+  await finder.saveRules((await store.basket(1))!, null);
+  expect(await go('scan')).toBe('');
+  const questions = () => asked.filter(([kind]) => kind === 'rules').map(([, p]) => p);
+  expect(questions()).toHaveLength(3); // 2 companies are always too few
+  expect(questions()[0]).toContain('(HELD)');
+  expect(questions()[2]).toContain('No such filter: exports');
+  expect(questions()[2]).toContain('only 2 companies pass');
+  for (const p of questions()) expect(p).not.toMatch(/1234|4321/);
+  await go('scan');
+  expect(questions()).toEqual([]);
+  await store.changeBasket(
+    1,
+    { name: 'E', bio: 'Win defence orders', note: 'x', markets: [], indexes: null },
+    today
+  );
+  await go('scan');
+  expect(questions()).toHaveLength(3);
+});
+
+test('a price from another market is set in its money and kept in that of the basket', async () => {
+  const usual = vi.mocked(runner).getMockImplementation()!;
+  vi.mocked(runner).mockImplementation(async (path, body) => {
+    const x = (body ?? {}) as { call?: string; symbol?: string; symbols?: string[] };
+    const rate = [80, 80];
+    if (x.call === 'chart' && x.symbol === 'USDINR=X') {
+      const now = Math.floor(Date.now() / 1000);
+      const meta = { exchangeTimezoneName: 'Europe/London' };
+      const timestamp = [now - 86_400, now];
+      return { chart: { result: [{ meta, timestamp, indicators: { quote: [{ close: rate }] } }] } };
+    }
+    const out = (await usual(path, body)) as { quoteResponse?: { result: { currency: string }[] } };
+    if (x.call === 'quote' && x.symbols!.includes('WORLD'))
+      out.quoteResponse!.result = [
+        { symbol: 'WORLD', longName: 'World', currency: 'USD', trailingPE: 20 } as {
+          currency: string;
+        },
+      ];
+    return out;
+  });
+  const stock = { symbol: 'WORLD.US', name: 'World', kind: 'Stock', script: '' };
+  await store.addAsset(1, stock, today);
+  expect(await go('check', 'WORLD.US')).toBe('');
+  const c = await caseOf('WORLD.US');
+  expect(c.currency).toBe('USD');
+  expect(c.sell_below).toBeCloseTo(8 * 80);
+});
+
 test('the same company under two names, and an equal part for each search', () => {
   const same = [
     ['Apple Inc.', 'Apple'],
@@ -336,7 +437,7 @@ test('the same company under two names, and an equal part for each search', () =
   ).toEqual(['a', 'x', 'b']);
 });
 
-test('the searches keep the mark that the Python app gave them', async () => {
+test('the searches keep the mark that they got when the app was in Python', async () => {
   const held = ['Shell plc (SHEL)', 'Tesco (TSCO)'];
   expect(await finder.mark('Win “export” – orders', 'Cheap', ['GBP', 'USD'], held)).toBe(
     '20a6568311458868'

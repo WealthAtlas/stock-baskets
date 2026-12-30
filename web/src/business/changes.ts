@@ -39,6 +39,7 @@ export function check(events: readonly Event[], today: Day): void {
     if (e.kind === 'buy') seen.add(e.symbol);
     const before = book.cash;
     book.add(e);
+    // no mutate: half a cent is rounding, on either side
     if (book.cash < -CENT) {
       const what = e.kind === 'money_out' ? 'taken out' : 'spent';
       throw new Refused(
@@ -58,5 +59,6 @@ export function missingCash(events: readonly Event[], buy: Event): number {
     bought ||= e.id === buy.id;
     if (bought) lowest = Math.min(lowest, book.cash);
   }
+  // no mutate: half a cent is rounding, on either side
   return lowest < -CENT ? -lowest : 0;
 }

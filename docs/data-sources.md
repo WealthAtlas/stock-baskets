@@ -1,6 +1,7 @@
 # Data sources
 
-All free, no key. Checked from this Mac on 29 December 2026 by calling them. Only what is under "Seen" was checked.
+All free, no key. Checked from this Mac on 29 December 2026 by calling them. Only what is under "Seen" was checked. `yfinance` is the library that was used then; the app now calls the same addresses
+through the runner, and on 30 December 2026 it read the same 896 figures of 36 stocks.
 
 | Need | Source | Seen |
 |---|---|---|
@@ -23,13 +24,13 @@ All free, no key. Checked from this Mac on 29 December 2026 by calling them. Onl
 
 ## Watch out for
 
-- **Yahoo is not an official API** and `yfinance` can break without notice. Prices depend on it only through a template that the user can replace; the screener is behind one adapter. Its P/E address refuses a plain request (401); the library handles that.
+- **Yahoo is not an official API** and can change without notice. Prices depend on it only through a template that the user can replace; the rest is in `web/src/local/yahoo.ts`. Its P/E address refuses a plain request (401): the runner gets the session that it wants.
 - **Yahoo's closes are divided by every later split**, but not by dividends. Confirmed on 29 December 2026: NVDA's 10-for-1 (10 June 2024) and RELIANCE's 2-for-1 (28 October 2024).
   The template multiplies them back, so it must ask up to today to see every split.
 - **Accounts in another currency than the price** (Shell, some Indian IT): Yahoo divides one by the other without converting, so price to book, EV to EBITDA and cash yield are left out for them.
 - **London is quoted in pence** (`GBp`). London also lists foreign shares in other currencies (such as `0R2V.L`): the screener leaves them out.
 - **NSE's daily file on a holiday** can be the one of the day before (25 December 2026 was): go by the date in it. It doesn't tell of splits.
-- **The screener's percentages are in percent**, `Ticker.info` mixes fractions and percent; `yahoo.py` turns all into percent. Growth is of 12 months in the first, of a quarter in the second.
+- **The screener's percentages are in percent**, `quoteSummary` mixes fractions and percent; `yahoo.ts` turns all into percent. Growth is of 12 months in the first, of a quarter in the second.
 - **Refused from this Mac:** Stooq (403) and Nasdaq's own API. Alpha Vantage needs a free key and was not tried with one.
 - **One of the 40 (BAGMANE) was not found.** Not looked into. A stock without data must be shown as such.
 - **500 stocks at the speed seen would take about 2 minutes.** Not tried; Yahoo may slow or refuse that many.

@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { BackupSection } from '../Backup';
-import { day, moment, usePoll, usePost, type SettingsPage } from '../api';
+import { moment, usePoll, usePost, type SettingsPage } from '../api';
 import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -46,18 +46,9 @@ function Form({ p }: { p: SettingsPage }) {
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 Finds stocks from the bio and checks them on the web, through the Claude Code CLI.
-                {x.command === undefined &&
-                  ' Which command runs it is set in wealth-runner/settings.json.'}
+                Which command runs it is set in wealth-runner/settings.json.
               </Typography>
             </div>
-            {x.command !== undefined && (
-              <Field
-                label="Command"
-                required
-                {...field('command')}
-                helperText="claude-personal needs --provider: without it, it uses the provider that was used last"
-              />
-            )}
             <Stack direction="row" spacing={2}>
               <Field select label="Model" slotProps={SELECT} {...field('model')}>
                 {p.models.map(m => (
@@ -91,19 +82,13 @@ function Form({ p }: { p: SettingsPage }) {
           </Button>
           {done && <Typography variant="body2">{done}</Typography>}
         </Stack>
-        {p.home && (
-          <Typography variant="body2" color="text.secondary">
-            Your data is in {p.home}. Last copy: {day(p.last_copy)}. A copy is made before the first
-            change of each day.
-          </Typography>
-        )}
       </Stack>
     </form>
   );
 }
 
-/** Alerts by the ntfy app; `open`: only while the page is. The name of the topic is all that keeps others from reading them. */
-function Phone({ topic, open, again }: { topic: string; open: boolean; again: () => void }) {
+/** Alerts by the ntfy app. The name of the topic is all that keeps others from reading them. */
+function Phone({ topic, again }: { topic: string; again: () => void }) {
   const turn = usePost();
   const test = usePost();
   const [sent, setSent] = useState(false);
@@ -115,10 +100,10 @@ function Phone({ topic, open, again }: { topic: string; open: boolean; again: ()
     <Section title="Alerts on your phone" padded>
       <Stack spacing={2} sx={{ maxWidth: 720 }}>
         <Typography variant="body2" color="text.secondary">
-          {open ? 'While this page is open, the app' : 'The app'} looks at your baskets every 30
-          minutes while their markets are open. What is new under To do is sent through ntfy.sh, a
-          free public service: the names of the basket and the stock, what to do and why, never
-          amounts. Anyone who knows the topic can read it.
+          While this page is open, the app looks at your baskets every 30 minutes while their
+          markets are open. What is new under To do is sent through ntfy.sh, a free public service:
+          the names of the basket and the stock, what to do and why, never amounts. Anyone who knows
+          the topic can read it.
         </Typography>
         {topic ? (
           <>
@@ -222,9 +207,9 @@ export default function Settings() {
       <Loaded data={data} error={error}>
         {p => (
           <>
-            <Phone topic={p.topic} open={Boolean(p.backup)} again={reload} />
-            {p.backup && <BackupSection state={p.backup} again={reload} />}
-            {p.claude_code && <ClaudeCode {...p.claude_code} again={reload} />}
+            <Phone topic={p.topic} again={reload} />
+            <BackupSection state={p.backup} again={reload} />
+            <ClaudeCode {...p.claude_code} again={reload} />
             <Form p={p} />
           </>
         )}

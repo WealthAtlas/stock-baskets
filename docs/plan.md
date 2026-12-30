@@ -13,12 +13,12 @@ using it changes what is wanted.
 
 [ ] **Wealth Atlas.** One basket as an asset in Wealth Atlas with the script in `architecture.md`.
 
-**Done when** the value matches in both apps, the app is back after a restart of the Mac, and it is known what the phone shows when its script can't reach the Mac. If the phone shows an error, the
+**Done when** the value matches in both apps, the page is back after a restart of the Mac, and it is known what the phone shows when its script can't reach the Mac. If the phone shows an error, the
 way out is to enter the value by hand or to change Wealth Atlas: ask the user.
 
 ## Phase 2: alerts
 
-1. [ ] **On the user's phone:** turned on, test received, and a week of use to see whether there are too many. The daily news too: does it miss what mattered, or say too much?
+1. [ ] **On the user's phone:** turned on, test received, and a week of use to see whether there are too many. The news too: does it miss what mattered, or say too much?
 
 ## Phase 3: finding
 

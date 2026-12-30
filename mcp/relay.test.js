@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import WebSocket from 'ws';
 import { createRelay, prove } from './relay.js';
 
-const ORIGIN = 'http://127.0.0.1:8772';
+const ORIGIN = 'http://127.0.0.1:8770';
 const options = { port: 0, token: 'secret', origins: [ORIGIN], patience: 100 };
 
 /** Plays the page: connects, proves the code and answers with `reply`. */

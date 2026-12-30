@@ -2,7 +2,6 @@ import '@fontsource-variable/manrope';
 import { Button, CssBaseline, ThemeProvider, Typography, useMediaQuery } from '@mui/material';
 import { useMemo } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router';
-import { LOCAL } from './api';
 import { BackupNotice } from './Backup';
 import { Layout } from './Layout';
 import Alerts from './pages/Alerts';
@@ -22,7 +21,7 @@ export default function App() {
       <CssBaseline />
       <BrowserRouter>
         <Layout>
-          {LOCAL && <BackupNotice />}
+          <BackupNotice />
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/baskets" element={<Baskets />} />

@@ -1,12 +1,6 @@
 .DS_Store
-.venv/
-__pycache__/
-.mypy_cache/
-.pytest_cache/
-.ruff_cache/
 .check/
 node_modules/
 web/dist/
-web/dist-standalone/
 web/*.tsbuildinfo
 mcp/.token

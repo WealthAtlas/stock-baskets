@@ -1,4 +1,4 @@
 - Test on your own copy of the app with made-up baskets, never on the running one (see the project rules). It may ask Yahoo for prices; nothing may send an alert to the owner's phone or ask Claude.
-- Work out each figure by hand from the prices in your copy's database, and put the sum in `feedback-test.md`. Agreeing with the app's own code proves nothing.
+- Work out each figure by hand from the prices in your copy, and put the sum in `feedback-test.md`. Agreeing with the app's own code proves nothing.
 - For a figure, always try: money in and out at another price, a stock with a known split (NVDA, 10 June 2024, 10 for 1; RELIANCE, 28 October 2024, 2 for 1), and a stock without a price.
-- Run only the tests for the files touched, then `uv run python ops/check.py` once at the end unless the gate already ran it.
+- Run only the tests for the files touched, then `node ops/check.mjs` once at the end unless the gate already ran it.

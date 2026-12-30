@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run python ops/check.py --hook",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && node ops/check.mjs --hook",
             "timeout": 600,
             "statusMessage": "Checking what changed"
           }

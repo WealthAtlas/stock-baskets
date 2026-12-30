@@ -5,26 +5,26 @@ growth against an index and what each stock contributed. For each basket Claude 
 
 ## Set up
 
-Needs `uv`, `pnpm` and Node 25 or later. This builds the pages and starts the app now and at every login, on <http://127.0.0.1:8770>:
+Needs `pnpm`, Node 25 or later, and [wealth-runner](https://github.com/WealthAtlas/wealth-runner) cloned beside this repo:
 
 ```sh
-ops/launchd/install.sh            # again after pulling code; --remove to uninstall, which keeps the data
+pnpm --dir web install && pnpm --dir web build     # again after pulling code, then reload the page
+pnpm --dir mcp install                             # for Claude Code
+../wealth-runner/install.sh                        # once: it serves the page and does what a page can't
 ```
 
-To run it by hand instead: `pnpm --dir web install && pnpm --dir web build`, then `uv run baskets serve`.
+Open <http://127.0.0.1:8770>, always this address: the data belongs to it. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
 
 ## Your data
 
-`~/.local/share/stock-baskets/`: `baskets.db`, a copy a day in `backups/` (the last 14), and `logs/`. The Logs page shows what the app did in the last 14 days, and why something failed. To go back to a copy, stop the app,
-delete `baskets.db-wal` and `baskets.db-shm`, and put the copy in the place of `baskets.db`.
-
-After an update that changes the tables, `before-version-2.db` holds the data as it was (the number is that of the new tables).
+It is in this browser. A backup is written to `~/Library/Application Support/wealth-runner/backups/stock-baskets/` within a minute of each change: the last 10, and the last of each of 30 days.
+An empty browser offers the last one, and Settings can bring it back. For an older one, copy its file there under a name with a later time (`2026-12-31T09-00-00.000Z.json`), then restore. The Logs page shows what the app did in the
+last 14 days, and why something failed.
 
 ## Work with Claude
 
-Open <http://127.0.0.1:8772>, the version without a server (`docs/no-backend.md`): Claude works with its baskets. Start `claude` in this folder and allow the `baskets` MCP server.
-Once in each browser: `pbcopy < mcp/.token`, then paste it in Settings, Claude Code. In a new clone, run `pnpm --dir mcp install` first. Or press "Discuss with Claude" on a basket, which opens it for you
-(needs `../wealth-runner/install.sh` once). Then ask in your own words:
+Once in each browser: `pbcopy < mcp/.token` (the file is made when Claude Code first starts here), then paste it in Settings, Claude Code. With the page open, start `claude` in this folder and
+allow the `baskets` MCP server, or press "Discuss with Claude" on a basket. Then ask in your own words:
 
 - "Find stocks for my exporters basket" (`basket-find`)
 - "I bought 40 RELIANCE at 1,221 today" (`basket-record`)
@@ -46,7 +46,7 @@ currency. For a stock from another market, record the total that your broker sho
 On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours.
 
 **Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
-The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
+Claude's model and effort are under Settings, where "Save and try Claude" shows whether it works. The command that runs it is in `../wealth-runner/settings.json`.
 
 ## Get alerts on your phone
 
@@ -54,7 +54,7 @@ The command that runs Claude, its model and effort are under Settings, where "Sa
 2. Install the ntfy app on the phone and subscribe to the topic shown there. Keep its name to yourself: anyone who has it can read the messages.
 3. "Send a test".
 
-Alerts come while the markets of a basket are open and the Mac is awake. Before the market of a stock you hold opens, Claude also reads its news, which uses some of your Claude limit every day. The Alerts page lists all of them.
+Alerts come while the page is open and the markets of a basket are too. "Read the news" under "What to do" has Claude look for news of what you hold. The Alerts page lists all of them.
 
 ## Show a basket in Wealth Atlas
 
@@ -73,4 +73,4 @@ CREW_PROFILE=baskets wealth-crew deliver SB-1 --story-file story.md
 ## More
 
 [What it is and why](docs/product.md), [how it is built](docs/architecture.md), [where the data comes from](docs/data-sources.md), [open bugs](docs/bugs.md).
-Checks: `uv run python ops/check.py`.
+Checks: `node ops/check.mjs`.

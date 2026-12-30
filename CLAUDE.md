@@ -7,22 +7,25 @@ advises, the user buys and sells by hand at their own broker and records it here
 - How the code is built and **where to look for a task**: `docs/architecture.md`. Read "The parts", "Where to look" and the section you touch, not all of it.
 - How the pages look and which shared piece to use: `docs/ui.md`. It loads by itself for work in `web/`.
 - What to build next: `docs/plan.md`. Open bugs and unchecked facts: `docs/bugs.md`. What each data source gives: `docs/data-sources.md`.
-- Claude's work with the user's baskets: the skills in `.claude/skills/`, over the `baskets` MCP tools (`mcp/`), which work on the open page at `127.0.0.1:8772`.
+- Claude's work with the user's baskets: the skills in `.claude/skills/`, over the `baskets` MCP tools (`mcp/`), which work on the open page.
 
 | Part | Where | Does |
 |---|---|---|
-| Business | `src/baskets/business/` | figures, scoring, picking |
-| Claude's questions | `src/baskets/advisor/` | what Claude is asked, one file per question |
-| Technical | `src/baskets/technical/` | database, prices, Yahoo, Claude CLI, web server, logs |
-| UI | `web/src/` | pages draw what the server sends |
-| The version without a server | `web/src/local/`, `web/src/business/`, `web/src/advisor/` | the same in TypeScript, on port 8772: `docs/no-backend.md`. Until Python goes, change both |
+| Business | `web/src/business/` | figures, scoring, picking, what to do |
+| Claude's questions | `web/src/advisor/` | what Claude is asked, one file per question |
+| Technical | `web/src/local/` | database, prices, Yahoo, Claude, alerts, backups, logs; `routes.ts` answers the pages |
+| UI | `web/src/`, `pages/` | pages draw what the routes answer |
+| Claude's tools | `mcp/` | the way from Claude Code to the open page |
+
+There is no server. The data is in the user's browser at `http://127.0.0.1:8770`; what a page can't do is done by `../wealth-runner`.
 
 ## Build fast
 
 The shared way of working (plan first, then build fast; tests; docs) is in the workspace's `../CLAUDE.md`, which loads by itself. Only what is different here is below.
 
-- **Copy what works** from `../intraday-trading` (backend, logs, checks) and `../wealth-atlas` (look, charts), and trim it. Never import from them, and never change them for this app.
-- **Look at a changed page** on a copy of the app, not the running one.
+- **Copy what works** from `../intraday-trading` (checks) and `../wealth-atlas` (look, charts), and trim it. Never import from them, and never change them for this app.
+- **Look at a changed page** with made-up baskets in a headless browser or at `pnpm --dir web dev`, not in the user's browser. Keep it from writing to `/backup` of the runner: a made-up backup would be
+  the one that the user is offered.
 - **Expensive mistakes here:** figures, the user's saved data, alerts.
 
 ## Rules
@@ -50,6 +53,6 @@ The shared way of working (plan first, then build fast; tests; docs) is in the w
 
 ## Working on it
 
-- **The checks run by themselves when you finish** (`ops/check.py`, only for what changed).
-- The running app serves `web/dist`: don't build into it while developing. The user updates the app with `ops/launchd/install.sh`.
+- **The checks run by themselves when you finish** (`ops/check.mjs`, only for what changed).
+- The running app is `web/dist`: `pnpm --dir web build` updates it, so build only what passed the checks and is finished.
 - Commit or push only when the user asks.

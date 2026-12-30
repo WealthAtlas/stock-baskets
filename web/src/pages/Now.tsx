@@ -226,15 +226,13 @@ export default function Now({
         }
         action={
           <Stack direction="row">
-            {b.news_unread && (
-              <Button
-                size="small"
-                disabled={busy || b.assets.length === 0}
-                onClick={() => post(`/baskets/${b.id}/news`, {})}
-              >
-                Read the news
-              </Button>
-            )}
+            <Button
+              size="small"
+              disabled={busy || b.assets.length === 0}
+              onClick={() => post(`/baskets/${b.id}/news`, {})}
+            >
+              Read the news
+            </Button>
             <Button
               size="small"
               disabled={busy || lines.length === 0}
@@ -263,9 +261,9 @@ export default function Now({
               Claude did not compare the stocks: {b.whole.comparison_error}. Analyze again.
             </Alert>
           )}
-          {Boolean(b.news_unread?.length) && (
+          {b.news_unread.length > 0 && (
             <Typography variant="body2">
-              Today&apos;s news was not read yet for {b.news_unread!.map(ticker).join(', ')}.
+              Today&apos;s news was not read yet for {b.news_unread.map(ticker).join(', ')}.
             </Typography>
           )}
           <Typography variant="body2" color="text.secondary">

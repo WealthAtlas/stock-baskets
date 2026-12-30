@@ -1,3 +1,3 @@
-- Evidence, read only: GET requests to the app on `127.0.0.1:8770` (`/api/baskets`, `/api/baskets/<id>`), and the price script's source for the stock and day, fetched again. Never open the owner's database; ask for a query instead.
+- Evidence, read only: what the owner shows from the page and its Logs, and the price script's source for the stock and day, fetched again. Never open the owner's data or backups; ask for a figure instead.
 - Check first whether a missing or late price, a split or a correction in the changelog explains it.
 - Leave the owner's holdings and amounts out of every file: use percentages or made-up numbers.
