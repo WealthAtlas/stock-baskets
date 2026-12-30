@@ -99,5 +99,17 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  // figures get prices, saved data and Claude's answers passed in: docs/architecture.md
+  {
+    files: ['src/business/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ regex: '^(?!\\./)', message: 'Figures use only this folder.' }] },
+      ],
+      'no-restricted-globals': ['error', 'fetch', 'indexedDB', 'localStorage', 'window'],
+    },
   }
 );

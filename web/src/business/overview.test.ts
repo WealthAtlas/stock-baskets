@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import type { Closes, Event, Kind } from './growth';
+import {
+  assets,
+  chart,
+  contributions,
+  jumps,
+  moneyLines,
+  slices,
+  stockChart,
+  summary,
+} from './overview';
+
+const [MON, TUE, WED] = ['2026-03-02', '2026-03-03', '2026-03-04'];
+const ev = (id: number, day: string, kind: Kind, amount = 0, symbol = '', quantity = 0): Event => ({
+  id,
+  day,
+  kind,
+  amount,
+  symbol,
+  quantity,
+  note: '',
+});
+const closes = (x: Record<string, Record<string, number>>): Closes =>
+  new Map(Object.entries(x).map(([s, p]) => [s, new Map(Object.entries(p))]));
+
+const EVENTS = [
+  ev(1, MON, 'money_in', 1000),
+  ev(2, MON, 'buy', 600, 'A', 6),
+  ev(3, MON, 'buy', 200, 'B', 2),
+];
+const CLOSES = closes({ A: { [MON]: 100, [WED]: 150 }, B: { [MON]: 100 } });
+const ONLY_A = closes({ A: { [MON]: 100, [WED]: 150 } });
+const INDEX = closes({ I: { [MON]: 50, [TUE]: 51, [WED]: 55 } });
+
+describe('the head of a basket', () => {
+  it('shows the growth next to the index', () => {
+    const s = summary(EVENTS, CLOSES, INDEX, WED);
+    // as_of: the oldest price behind it
+    expect(s).toMatchObject({ value: 1300, units: 10, since: MON, as_of: MON });
+    expect(s.growth).toBeCloseTo(30, 9);
+    expect(s.index_growth.I).toBeCloseTo(10, 9);
+  });
+
+  it('is unknown when a price is missing', () => {
+    const s = summary(EVENTS, ONLY_A, closes({ I: {} }), WED);
+    expect(s).toMatchObject({ value: null, growth: null, gain: null, as_of: null });
+    expect(s.index_growth).toEqual({ I: null });
+    const { rows, cash } = assets(EVENTS, ONLY_A, WED);
+    expect([...rows.map(r => r.share), cash.share]).toEqual([null, null, null]);
+  });
+
+  it('is empty before the first event', () => {
+    expect(summary([], new Map(), INDEX, WED)).toMatchObject({ growth: null, unit_price: null });
+    expect(chart([], new Map(), INDEX, WED)).toEqual([]);
+    expect(assets([], new Map(), WED)).toEqual({ rows: [], cash: { value: 0, share: null } });
+  });
+
+  it('keeps capital and cash apart', () => {
+    const s = summary([...EVENTS, ev(4, TUE, 'money_out', 150)], CLOSES, INDEX, WED);
+    expect(s).toMatchObject({ capital: 850, cash: 50, gain: 300 });
+  });
+});
+
+describe('the assets', () => {
+  it('have shares that add up, the largest first', () => {
+    const { rows, cash } = assets(EVENTS, CLOSES, WED);
+    expect(rows.map(r => r.symbol)).toEqual(['A', 'B']);
+    expect(cash.value).toBe(200);
+    expect(rows[0].share! + rows[1].share! + cash.share!).toBeCloseTo(100, 9);
+  });
+
+  it('did what adds up to the growth, with what was sold', () => {
+    const events = [...EVENTS, ev(4, TUE, 'sell', 190, 'B', 2)];
+    const rows = contributions(events, CLOSES, WED);
+    expect(rows.map(r => [r.symbol, r.gain, r.held])).toEqual([
+      ['A', 300, true],
+      ['B', -10, false],
+    ]);
+    const { growth } = summary(events, CLOSES, INDEX, WED);
+    expect(rows[0].points! + rows[1].points!).toBeCloseTo(growth!, 9);
+    const unknown = contributions(EVENTS, closes({ B: { [MON]: 100 } }), WED);
+    expect(unknown.map(r => [r.symbol, r.gain])).toEqual([
+      ['B', 0],
+      ['A', null],
+    ]);
+  });
+
+  it('make a pie that adds up, and none from unknown values', () => {
+    expect(
+      slices([
+        ['A', 30],
+        ['B', 50],
+        ['A', 20],
+        ['Cash', 0],
+      ])
+    ).toEqual([
+      { name: 'A', value: 50, share: 50 },
+      { name: 'B', value: 50, share: 50 },
+    ]);
+    const ten = Array.from({ length: 10 }, (_, i) => [String(i + 1), i + 1] as const);
+    const many = slices(ten, 4)!;
+    expect(many.map(x => x.name)).toEqual(['10', '9', '8', '7 others']);
+    expect(many.reduce((a, x) => a + x.share, 0)).toBeCloseTo(100, 9);
+    expect(
+      slices([
+        ['A', 30],
+        ['B', null],
+      ])
+    ).toBeNull();
+    expect(slices([['Cash', 0]])).toEqual([]);
+  });
+
+  it('are over time as they were, in the shares of today', () => {
+    const events = [
+      ev(1, MON, 'money_in', 1000),
+      ev(2, TUE, 'buy', 600, 'A', 6),
+      ev(3, WED, 'split', 0, 'A', 2),
+      ev(4, WED, 'sell', 330, 'A', 6),
+    ];
+    const of = (prices: Record<string, number>, today = WED) =>
+      stockChart(events, closes({ A: prices }), 'A', today);
+    // the split is no fall; nothing is held on Monday, and half is sold on Wednesday
+    expect(of({ [MON]: 90, [TUE]: 110, [WED]: 55 }).map(r => [r.price, r.cost, r.value])).toEqual([
+      [45, null, null],
+      [55, 600, 660],
+      [55, 300, 330],
+    ]);
+    const late = of({ [MON]: 90, [TUE]: 110 });
+    expect(late[late.length - 1]).toEqual({ day: WED, price: 55, cost: 300, value: 330 });
+    expect(of({ [TUE]: 110, [WED]: 55 }, TUE).map(r => r.price)).toEqual([110]);
+    expect(stockChart(events, new Map(), 'A', WED)).toEqual([]);
+  });
+});
+
+it('notices a split that nobody recorded', () => {
+  const halved = closes({ A: { [MON]: 100, [TUE]: 51, [WED]: 52 } });
+  const [j, ...more] = jumps(EVENTS, halved);
+  expect([j.symbol, j.day, more]).toEqual(['A', TUE, []]);
+  expect(j.change).toBeCloseTo(-49, 9);
+  expect(jumps([...EVENTS, ev(4, TUE, 'split', 0, 'A', 2)], halved)).toEqual([]);
+  expect(jumps(EVENTS, closes({ A: { [MON]: 10, [TUE]: 20 } }))).toHaveLength(1);
+  expect(jumps([...EVENTS, ev(4, MON, 'sell', 600, 'A', 6)], halved)).toEqual([]); // not held any more
+  expect(jumps(EVENTS, closes({ A: { [MON]: 100, [TUE]: 65, [WED]: 100 } }))).toEqual([]);
+});
+
+it('has units that are not final before the day is over', () => {
+  expect([...moneyLines(EVENTS, CLOSES, MON)]).toEqual([[1, { units: 10, final: false }]]);
+  expect(moneyLines(EVENTS, CLOSES, TUE).get(1)?.final).toBe(true);
+});
+
+describe('the chart', () => {
+  it('starts both lines at 100', () => {
+    const points = chart(EVENTS, CLOSES, INDEX, WED);
+    expect(points).toHaveLength(3);
+    const start = { day: MON, basket: 100, indexes: { I: 100 }, value: 1000, capital: 1000 };
+    expect(points[0]).toEqual(start);
+    expect(points[2].basket).toBeCloseTo(130, 9);
+    expect(points[2].indexes.I).toBeCloseTo(110, 9);
+  });
+
+  it('has the days of every index, and without one those of the prices', () => {
+    const two = closes({ I: { [MON]: 50, [WED]: 55 }, J: { [TUE]: 10 } });
+    const points = chart(EVENTS, CLOSES, two, WED);
+    expect(points.map(p => p.day)).toEqual([MON, TUE, WED]);
+    // J has no price at the start, so its growth is unknown
+    expect(points.map(p => p.indexes.J)).toEqual([null, null, null]);
+    const prices = closes({ A: { [MON]: 100, [TUE]: 110 }, B: { [MON]: 100 } });
+    const alone = chart(EVENTS, prices, new Map(), WED);
+    expect(alone.map(p => [p.day, p.indexes])).toEqual([
+      [MON, {}],
+      [TUE, {}],
+      [WED, {}],
+    ]);
+  });
+
+  it('follows the capital', () => {
+    const points = chart([...EVENTS, ev(4, WED, 'money_out', 150)], CLOSES, INDEX, WED);
+    expect(points.map(p => [p.value, p.capital])).toEqual([
+      [1000, 1000],
+      [1000, 1000],
+      [1150, 850],
+    ]);
+  });
+});

@@ -1,6 +1,6 @@
 # Design: Stock Baskets without its own backend
 
-Status: **agreed on 30 December 2026. Step 1 is built,** except serving the pages: the old server has that port until step 4. When all of it is built, `architecture.md` says how it is and this file goes.
+Status: **agreed on 30 December 2026. Steps 1 and 2 are built.** The old server serves the pages until step 4, because it has the port. When all of it is built, `architecture.md` says how it is and this file goes.
 
 Stock Baskets stays its own app and repo. It works like Wealth Atlas: the page holds the data and works out the figures, in the browser. The Python server goes.
 What a page can't do is done by `wealth-runner` (it was `claude-launcher`), a small service on the Mac that knows nothing about baskets.
@@ -78,9 +78,10 @@ hears no amounts, no orders. The traps in `data-sources.md` move with their test
 The Python app stays the one that counts until step 4 is accepted.
 
 1. **Runner.** Built. Serving the pages comes with step 4.
-2. **Figures.** `business/` to TypeScript with its tests. A script asks the old server and the new code for the same baskets and compares every number. Real data stays outside the repo.
+2. **Figures.** Built: `web/src/business/`, with its tests. `uv run python ops/compare.py` asks the Python code and the new code the same and compares every answer, for a copy of the real
+   database and for random baskets; `--random 2000 --seed 7` for more and others. Meant to differ: an amount over a million in a message is written out (Python: 1.5e+06), and uploaded days are only read as 2026-12-29.
 3. **Data and pages.** Database, backup, import from the old one, price refresh, recording trades, what to do now, alerts in the page.
-4. **Claude.** Find, analyze, check, news, drafts. **Accepted when** both have shown the same figures for a week, side by side on two addresses. Then the
+4. **Claude.** `advisor/` to TypeScript. Find, analyze, check, news, drafts. **Accepted when** both have shown the same figures for a week, side by side on two addresses. Then the
    new one takes over port 8770 and gets its data there from the last backup.
 5. **Claude Code and Wealth Atlas.** The relay and tools, the unit price.
 6. **Remove Python:** `src/`, its tests, its service; rewrite `architecture.md`, the README, `ops/check.py` and the crew profile. The old database is kept as a file.

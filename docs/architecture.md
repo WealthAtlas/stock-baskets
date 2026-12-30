@@ -31,9 +31,12 @@ Decide which part a change belongs to before writing it.
 | Business | `src/baskets/business/` | Growth, holdings, contributions, uploaded prices, scoring stocks, the case of each and what to do now | Itself, `advisor` |
 | Claude's questions | `src/baskets/advisor/` | One file per question: instructions, data, shape of the answer | Itself |
 | Technical | `src/baskets/technical/` | Database, price scripts, Yahoo's screener, Claude's tools, Claude CLI, web server | Everything |
-| UI | `web/src/` | Pages draw what the server sends. No figure is worked out in TypeScript | |
+| UI | `web/src/` | Pages draw what the server sends. They work out no figure | |
+| Business, the copy | `web/src/business/` | The same in TypeScript, file by file, for the app without a server (`no-backend.md`). No page uses it yet | Itself (lint) |
 
 Business code gets prices, news and Claude passed in, and never imports `yfinance`, `sqlite3` or `fastapi` (`tests/test_architecture.py`).
+**Until the Python code goes, a change to a figure is made in both.** `ops/compare.py` asks both the same about a copy of the real database and about random baskets, and fails on any
+difference. It is one of the checks.
 A route in `server.py` checks the input, calls the code and returns its answer. Only `yahoo.py` knows `yfinance`.
 
 ## Where to look

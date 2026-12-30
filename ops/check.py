@@ -271,6 +271,14 @@ def check(groups: list[str], base: str, ci: bool) -> tuple[dict[str, str], int]:
                     start(f"web: {x}", "pnpm", "--dir", "web", "run", x)
                 if ci:  # not on the Mac: the running app serves web/dist
                     start("web: build", "pnpm", "--dir", "web", "exec", "vite", "build")
+            if groups:  # the figures exist twice until the Python code goes: docs/no-backend.md
+                start(
+                    f"{groups[0]}: figures the same in both",
+                    sys.executable,
+                    "ops/compare.py",
+                    "--random",
+                    "100",
+                )
         failed = {name: said for name, job in jobs.items() if (said := job.result())}
         tried = 0
         if "python" in groups and "python: tests" not in failed:
