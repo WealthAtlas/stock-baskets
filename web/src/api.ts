@@ -490,19 +490,21 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
   return r.json() as Promise<T>;
 }
 
-const LAUNCHER = 'http://127.0.0.1:8771/open';
+const RUNNER = 'http://127.0.0.1:8771/open';
 
-/** Asks the `claude-launcher` on this computer to open Claude Code on a basket. It knows the command and the prompt. */
+/** Asks the `wealth-runner` on this computer to open Claude Code on a basket. It knows the command and the prompt. */
 export async function discuss(basketId: number): Promise<void> {
   let answer: Response;
   try {
-    answer = await fetch(LAUNCHER, {
+    answer = await fetch(RUNNER, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ task: 'basket-review', id: basketId }),
     });
   } catch {
-    throw new Error('Claude launcher is not reachable. Start it with claude-launcher/install.sh');
+    throw new Error(
+      'The runner on this Mac is not reachable. Start it with wealth-runner/install.sh'
+    );
   }
   if (!answer.ok) {
     const { error } = (await answer.json()) as { error: string };

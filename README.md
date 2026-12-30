@@ -23,7 +23,7 @@ After an update that changes the tables, `before-version-2.db` holds the data as
 ## Work with Claude
 
 Start `claude` in this folder with the app running, and allow the `baskets` MCP server once. Or press "Discuss with Claude" on a basket, which opens it for you
-(needs `../claude-launcher/install.sh` once). Then ask in your own words:
+(needs `../wealth-runner/install.sh` once). Then ask in your own words:
 
 - "Find stocks for my exporters basket" (`basket-find`)
 - "I bought 40 RELIANCE at 1,221 today" (`basket-record`)

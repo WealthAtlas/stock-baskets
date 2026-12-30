@@ -16,7 +16,7 @@ flowchart LR
     finder --> claude["Claude CLI"]
     finder -.->|"its questions"| advisor
     CC["Claude Code: skills"] --> mcp["baskets mcp: tools"] --> server
-    UI -->|"Discuss with Claude"| launcher["claude-launcher: its own repo"] -->|"opens"| CC
+    UI -->|"Discuss with Claude"| runner["wealth-runner: its own repo"] -->|"opens"| CC
     WA["Wealth Atlas value script"] -->|"unit price only"| server
     watcher["to build: watcher"] -.-> business
     watcher -.-> ntfy["ntfy: phone"]
@@ -243,7 +243,7 @@ flowchart LR
 rules and figures are the same as in the pages. The skills in `.claude/skills/` say what to do with them: `basket-find`, `basket-record`, `basket-review`.
 A new tool is a route in `server.py` and a function in `tools.py`.
 
-"Discuss with Claude" on a basket (`discuss` in `web/src/api.ts`) asks the `claude-launcher` repo's service on `127.0.0.1:8771` to open a terminal with
+"Discuss with Claude" on a basket (`discuss` in `web/src/api.ts`) asks the `wealth-runner` repo's service on `127.0.0.1:8771` to open a terminal with
 `/basket-review` for it. The page sends only the task and the basket's id. Its command is in that repo's `settings.json`, not on the Settings page here.
 
 ## Alerts
