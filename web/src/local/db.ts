@@ -156,9 +156,9 @@ class Baskets extends Dexie {
   watched!: Table<{ basket_id: number; at: string }, number>;
   /** only those that the user saved */
   settings!: Table<{ name: string; value: unknown }, string>;
-  /** not in a backup: when the user last changed something, the last backup, what went wrong with it, and the last look at all prices */
+  /** not in a backup: when the user last changed something, the last backup, what went wrong with it, the last look at all prices, and when these were last sent */
   notes!: Table<
-    { name: 'changed' | 'backed_up' | 'backup_error' | 'refreshed'; value: string },
+    { name: 'changed' | 'backed_up' | 'backup_error' | 'refreshed' | 'prices_sent'; value: string },
     string
   >;
   /** not in a backup: every stock of a market, the largest company first */

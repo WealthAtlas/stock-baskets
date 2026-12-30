@@ -38,6 +38,9 @@ importers:
       react-router:
         specifier: ^7.18.7
         version: 7.18.8(@types/react@18.3.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      wealth-sync:
+        specifier: https://github.com/WealthAtlas/wealth-sync/releases/download/v1.0.1/wealth-sync-1.0.1.tgz
+        version: https://github.com/WealthAtlas/wealth-sync/releases/download/v1.0.1/wealth-sync-1.0.1.tgz
     devDependencies:
       '@eslint/js':
         specifier: ^9.33.0
@@ -2307,6 +2310,10 @@ packages:
   w3c-xmlserializer@5.0.0:
     resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
     engines: {node: '>=18'}
+
+  wealth-sync@https://github.com/WealthAtlas/wealth-sync/releases/download/v1.0.1/wealth-sync-1.0.1.tgz:
+    resolution: {integrity: sha512-CIzt4KW5otXt6pBHaE5SvxZuYZ6AqSvDlpL5X81JnZjMll3lBR9b1Kknn2TxhcgS94Em63cVikeLoXiTBXPcIw==, tarball: https://github.com/WealthAtlas/wealth-sync/releases/download/v1.0.1/wealth-sync-1.0.1.tgz}
+    version: 1.0.1
 
   webidl-conversions@7.0.0:
     resolution: {integrity: sha512-VwddBukDzu71offAQR975unBIGqfKZpM+8ZX6ySk8nYhVoo5CYaZyzt3YBvYtRtO+aoGlqxPg/B87NGVZ/fu6g==}
@@ -4797,6 +4804,8 @@ snapshots:
   w3c-xmlserializer@5.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+
+  wealth-sync@https://github.com/WealthAtlas/wealth-sync/releases/download/v1.0.1/wealth-sync-1.0.1.tgz: {}
 
   webidl-conversions@7.0.0: {}
 

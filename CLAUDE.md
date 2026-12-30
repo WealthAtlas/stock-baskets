@@ -13,11 +13,11 @@ advises, the user buys and sells by hand at their own broker and records it here
 |---|---|---|
 | Business | `web/src/business/` | figures, scoring, picking, what to do |
 | Claude's questions | `web/src/advisor/` | what Claude is asked, one file per question |
-| Technical | `web/src/local/` | database, prices, Yahoo, Claude, alerts, backups, logs; `routes.ts` answers the pages |
+| Technical | `web/src/local/` | database, sync, prices, Yahoo, Claude, alerts, backups, logs; `routes.ts` answers the pages |
 | UI | `web/src/`, `pages/` | pages draw what the routes answer |
 | Claude's tools | `mcp/` | the way from Claude Code to the open page |
 
-There is no server. The data is in the user's browser at `https://wealthatlas.github.io/stock-baskets/`; what a page can't do is done by `../wealth-runner`.
+There is no server. The data is in the user's browser at `https://wealthatlas.github.io/stock-baskets/`, and on their phone by sync (`docs/sync.md`); what a page can't do is done by `../wealth-runner`.
 
 ## Build fast
 
@@ -26,7 +26,7 @@ The shared way of working (plan first, then build fast; tests; docs) is in the w
 - **Copy what works** from `../intraday-trading` (checks) and `../wealth-atlas` (look, charts), and trim it. Never import from them, and never change them for this app.
 - **Look at a changed page** with made-up baskets in a headless browser or at `pnpm --dir web dev`, not in the user's browser. Keep it from writing to `/store` of the runner: a made-up backup would be
   the one that the user is offered.
-- **Expensive mistakes here:** figures, the user's saved data, alerts, and the code of the runner: who gets it runs anything on the Mac.
+- **Expensive mistakes here:** figures, the user's saved data (a wrong sync erases it on every device), alerts, and the code of the runner: who gets it runs anything on the Mac.
 
 ## Rules
 

@@ -4,6 +4,7 @@ import { call } from './logs';
 import { MARKETS, markets, place, todayIn } from './markets';
 import { run } from './scripts';
 import { saveFailure, savePrices, sources, type Source } from './store';
+import { away } from './sync';
 
 /** Asked again each time: a price or a split that the source published late. */
 const OVERLAP = 7;
@@ -45,7 +46,8 @@ async function fetchOne(s: Source, again: boolean): Promise<void> {
  * Every asset and index; or the assets of one basket, or one asset, with the indexes. One at a time, over all tabs.
  * `again` puts the script's answer in the place of all that it gave before, for a script that was wrong.
  */
-export const refresh = async (basketId?: number, symbol?: string, again = false): Promise<void> =>
+export async function refresh(basketId?: number, symbol?: string, again = false): Promise<void> {
+  if (away()) return; // the Mac does it, and a failure saved here would be sent to it
   await navigator.locks.request('stock-baskets prices', async () => {
     const wanted = (await sources()).filter(
       s =>
@@ -58,3 +60,4 @@ export const refresh = async (basketId?: number, symbol?: string, again = false)
     };
     await Promise.all(Array.from({ length: AT_ONCE }, next));
   });
+}

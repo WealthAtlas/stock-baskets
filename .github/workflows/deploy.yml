@@ -38,7 +38,10 @@ jobs:
       - run: pnpm run quality
       - run: pnpm test:run
       # 404.html: GitHub answers with it for an address that only the app knows
-      - run: pnpm exec vite build --base=/stock-baskets/ && cp dist/index.html dist/404.html
+      # built into the page, so a variable and no secret. Unset: no sync
+      - env:
+          VITE_SYNC_API_URL: ${{ vars.VITE_SYNC_API_URL }}
+        run: pnpm exec vite build --base=/stock-baskets/ && cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

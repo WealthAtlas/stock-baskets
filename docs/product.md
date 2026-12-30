@@ -16,7 +16,7 @@ Here the user is the manager, helped by code and Claude.
 ## The user
 
 One person, UK resident, expert in finance, software and data. Buys and sells by hand at their own broker. Runs the app on a MacBook that
-is almost always on, but can be offline for 20-30 minutes.
+is almost always on, but can be offline for 20-30 minutes. On the phone the user looks at the baskets and records trades; prices, alerts and Claude come from the Mac (30 December 2026).
 
 ## A basket
 
@@ -74,7 +74,7 @@ another changes neither, so growth isn't distorted by money going in or out. Wea
 
 ## Not building
 
-Broker connections or automatic orders. Trading within the day. Borrowing, short selling, options. Other users. Tax reports. A phone app, or alerts on the phone (removed 30 December 2026).
+Broker connections or automatic orders. Trading within the day. Borrowing, short selling, options. Other users. Tax reports. An app for the phone's own store, or alerts on the phone.
 
 ## Open questions for the user
 

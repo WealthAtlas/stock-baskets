@@ -5,8 +5,9 @@
 import { Refused } from '../business/changes';
 import { db, KEPT, OF_JOB } from './db';
 import { call, note } from './logs';
-import { NoAnswer, runner } from './net';
+import { codeState, NoAnswer, runner } from './net';
 import { now } from './store';
+import { sync } from './sync';
 
 /** Of the tables: the version of db.ts. */
 const VERSION = 1;
@@ -67,6 +68,11 @@ export async function save(): Promise<void> {
   }
 }
 
+/** Before the cloud's copy takes the place of what is here. A device without the runner has no disk to write to. */
+export const saveBeforeReplacing = async () => {
+  if (codeState().on) await save();
+};
+
 /** After a change of the user, and once a day for the prices. */
 export async function saveWhenDue(): Promise<void> {
   const { empty, changed, backed_up } = await state();
@@ -106,13 +112,20 @@ export async function restore(): Promise<{ at: string }> {
 }
 
 /** All of it or nothing. */
-export const put = ({ tables }: Backup) =>
-  db.transaction('rw', [...[...KEPT, ...OF_JOB].map(t => db.table(t)), db.notes], async () => {
-    for (const t of KEPT) {
-      await db.table(t).clear();
-      await db.table(t).bulkAdd(tables[t] ?? []);
+export async function put({ tables }: Backup): Promise<void> {
+  await db.transaction(
+    'rw',
+    [...[...KEPT, ...OF_JOB].map(t => db.table(t)), db.notes],
+    async () => {
+      for (const t of KEPT) {
+        await db.table(t).clear();
+        await db.table(t).bulkAdd(tables[t] ?? []);
+      }
+      for (const t of OF_JOB) await db.table(t).clear(); // it was for what is gone now
+      await db.notes.clear();
+      await db.notes.put({ name: 'backed_up', value: now() });
+      sync.markChanged(); // for the other devices, or a pull would take the restored data away
     }
-    for (const t of OF_JOB) await db.table(t).clear(); // it was for what is gone now
-    await db.notes.clear();
-    await db.notes.put({ name: 'backed_up', value: now() });
-  });
+  );
+  sync.schedulePush();
+}

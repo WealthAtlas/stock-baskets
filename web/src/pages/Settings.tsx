@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { BackupSection } from '../Backup';
+import { SyncSection } from '../Sync';
 import { moment, usePoll, usePost, type SettingsPage } from '../api';
 import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
 
@@ -202,9 +203,14 @@ export default function Settings() {
           <>
             {/* every page and the work beside them start again with the code */}
             <RunnerSection p={p} again={() => location.reload()} />
-            <BackupSection state={p.backup} again={reload} />
-            <ClaudeCode p={p} again={reload} />
-            <Form p={p} />
+            <SyncSection again={reload} />
+            {!p.away && (
+              <>
+                <BackupSection state={p.backup} again={reload} />
+                <ClaudeCode p={p} again={reload} />
+                <Form p={p} />
+              </>
+            )}
           </>
         )}
       </Loaded>

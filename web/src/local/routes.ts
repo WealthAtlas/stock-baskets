@@ -1,4 +1,5 @@
 /** What the pages and Claude's tools ask. Each route checks the input, calls the code and returns its answer. */
+import { SyncApiError } from 'wealth-sync';
 import { put, Unusable } from '../advisor/model';
 import * as advice from '../advisor/strategy';
 import { COUNTS, words, type Strategy } from '../advisor/strategy';
@@ -50,6 +51,7 @@ import { refresh } from './prices';
 import { run, ScriptError } from './scripts';
 import * as stocks from './stocks';
 import * as store from './store';
+import { away, state as syncState, sync } from './sync';
 import * as watch from './watch';
 import { ABOUT, figures, SECTORS } from './yahoo';
 
@@ -544,7 +546,7 @@ async function showAlerts() {
   return {
     rows: rows.slice(0, 200),
     checked: lastOf((await store.watched()).values()),
-    late: await watch.late(),
+    late: !away() && (await watch.late()),
   };
 }
 
@@ -553,6 +555,12 @@ async function addLogs({ body }: Asked) {
   for (const p of body as unknown as { at: string; text: string; detail: string }[])
     await logs.note('UI', p.text.slice(0, 500), { level: 'ERROR', response: p.detail, at: p.at });
   return ok;
+}
+
+function phrase(body: Body): string {
+  const typed = text(body, 'passphrase');
+  if (!typed.trim()) throw new Refused('The sync needs a passphrase');
+  return typed;
 }
 
 // --- all of them
@@ -711,6 +719,7 @@ const ROUTES: Record<string, Route> = {
     models: claude.MODELS,
     backup: await backup.state(),
     runner: codeState(),
+    away: away(),
     claude_code: bridge.state(),
   }),
   'POST /settings': async ({ body }) => {
@@ -732,13 +741,49 @@ const ROUTES: Record<string, Route> = {
     await saveCode(text(body, 'code'));
     return ok;
   },
-  'GET /backup/state': async () => ({ ...(await backup.state()), runner: codeState() }),
+  'GET /backup/state': async () => ({
+    ...(await backup.state()),
+    runner: codeState(),
+    away: away(),
+  }),
   'GET /backup': async () => ({ at: (await backup.last())?.at ?? null }),
   'POST /backup': async () => {
     await backup.save();
     return ok;
   },
   'POST /backup/restore': () => backup.restore(),
+
+  'GET /sync': syncState,
+  'POST /sync/setup': async ({ body }) => {
+    if ((await backup.state()).empty)
+      throw new Refused(
+        'There are no baskets here. Turn sync on first on the device that has them'
+      );
+    await sync.setup(phrase(body));
+    return ok;
+  },
+  'POST /sync/link': async ({ body }) => {
+    const [key, passphrase] = [text(body, 'key').trim(), phrase(body)];
+    await backup.saveBeforeReplacing();
+    await sync.link(key, passphrase).catch((e: Error) => {
+      if (e.name === 'OperationError') throw new Refused('The passphrase is not the right one');
+      if (e instanceof SyncApiError && e.status === 404) throw new Refused('There is no such key');
+      throw e;
+    });
+    return ok;
+  },
+  'POST /sync/unlink': async () => {
+    await sync.unlink();
+    return ok;
+  },
+  'POST /sync/resolve': async ({ body }) => {
+    const keep = text(body, 'keep');
+    if (keep !== 'keep-local' && keep !== 'take-remote')
+      throw new Refused('keep: keep-local or take-remote');
+    if (keep === 'take-remote') await backup.saveBeforeReplacing();
+    await sync.resolve(keep);
+    return ok;
+  },
 };
 
 const TABLE = Object.entries(ROUTES).map(([route, run]) => {
@@ -756,8 +801,8 @@ export class Failed extends Error {
   }
 }
 
-/** They get a code, which is not for the logs. */
-const SECRET = ['/runner-code', '/claude-code'];
+/** They get a code or passphrase, which is not for the logs. */
+const SECRET = ['/runner-code', '/claude-code', '/sync/setup', '/sync/link'];
 
 /** `by`: who asked, for the logs. */
 export async function answer<T>(

@@ -14,6 +14,7 @@ import { isStock } from './finder';
 import type { Run } from './jobs';
 import { MARKETS, place, todayIn } from './markets';
 import * as store from './store';
+import { catchUp } from './sync';
 import * as watch from './watch';
 
 /** The stocks in it. */
@@ -94,6 +95,7 @@ async function readOne(run: Run, b: store.Basket, s: string): Promise<string> {
     return error;
   }
   const { verdict } = said;
+  await catchUp(); // what another device changed meanwhile, or saving this is a conflict
   await store.write(async () => {
     if (!(await store.assets(b.id)).has(s)) return;
     // a check or the user may have changed the case while Claude read: then that is the newer one

@@ -24,6 +24,7 @@ import {
   type SavedPrice,
 } from './db';
 import { indexScript, MARKETS } from './markets';
+import { sync } from './sync';
 
 /** Prices from this many days before the first event: that day may be a holiday. */
 const MARGIN = 10;
@@ -56,17 +57,22 @@ export interface Source {
 
 export const now = () => new Date().toISOString();
 
-/** All of `change` is saved, or nothing when anything in it throws. `changed`: something that the next backup has to have. */
-export function write<T>(change: () => Promise<T>, changed = true): Promise<T> {
-  return db.transaction(
+/** All of `change` is saved, or nothing when anything in it throws. `changed`: something that the next backup and the other devices have to have. */
+export async function write<T>(change: () => Promise<T>, changed = true): Promise<T> {
+  const out = await db.transaction(
     'rw',
     [...[...KEPT, ...OF_JOB].map(t => db.table(t)), db.notes],
     async () => {
-      const out = await change();
-      if (changed) await db.notes.put({ name: 'changed', value: now() });
-      return out;
+      const x = await change();
+      if (changed) {
+        await db.notes.put({ name: 'changed', value: now() });
+        sync.markChanged(); // in the transaction: else a pull could erase the change
+      }
+      return x;
     }
   );
+  if (changed) sync.schedulePush();
+  return out;
 }
 
 // --- baskets

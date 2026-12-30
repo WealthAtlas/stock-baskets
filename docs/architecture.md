@@ -35,7 +35,7 @@ Decide which part a change belongs to before writing it.
 |---|---|---|---|
 | Business | `web/src/business/` | Growth, holdings, contributions, uploaded prices, scoring stocks, the case of each and what to do now | Itself (lint) |
 | Claude's questions | `web/src/advisor/` | One file per question: instructions, data, shape of the answer | Itself, types of `business/` |
-| Technical | `web/src/local/` | Database (Dexie), prices, alerts, backups, scans, news, Yahoo and Claude through the runner, and `routes.ts`, which answers what the pages ask | Everything but the pages. Only `net.ts` (the runner) and `bridge.ts` (Claude Code) call out |
+| Technical | `web/src/local/` | Database (Dexie), prices, alerts, backups, scans, news, Yahoo and Claude through the runner, and `routes.ts`, which answers what the pages ask | Everything but the pages. Only `net.ts` (the runner), `bridge.ts` (Claude Code) and `sync.ts` (the cloud) call out |
 | UI | `web/src/`, `pages/` | Pages draw what `api()` answers. They work out no figure | |
 | Claude's tools | `mcp/` | One question to the open page each, no rules | Nothing of `web/` |
 
@@ -53,6 +53,7 @@ subject: a second one gets its own file and a row here.
 | What an event may do; correcting one | `changes` | `store` |
 | Tables, a new version of the database | | `db`, `store` |
 | Backups | | `backup` |
+| Sync with other devices: what is in it, putting it in place, when | | `sync`, `work`; `docs/sync.md` |
 | The runner and its code; a program run on the Mac | | `net`; `programs` |
 | Yahoo: its addresses and session; what its answers mean | | `yahooCalls`; `yahoo` |
 | Prices: when asked, running a script, a template | `upload` | `prices`, `scripts`, `configs/run-script.mjs`, `configs/scripts/` |
@@ -77,7 +78,7 @@ subject: a second one gets its own file and a row here.
 | What Claude found, and how far it is | `pages/Check` |
 | What a company does and its figures, on the page of a stock | `pages/Company`, from `company` in `local/finder` |
 | Forms | `pages/dialogs`, `StrategyDialog`, `CaseDialog`, `StockPicker` |
-| Routes; sidebar; colours and type; charts; shared pieces; the backup notice | `App`; `Layout`; `theme`; `Chart`; `ui`; `Backup` |
+| Routes; sidebar; colours and type; charts; shared pieces; the backup notice; the sync notice | `App`; `Layout`; `theme`; `Chart`; `ui`; `Backup`; `Sync` |
 | Types, calls, number formats; errors in the page, sent to the logs | `api`; `log` |
 
 ## Stack
@@ -96,11 +97,14 @@ pnpm --dir web build                # only to try a build: the published one is 
 
 ## The data
 
-- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/stock-baskets/`; under any other, and on any other device, the page is empty. Wealth Atlas is at the same origin, so
+- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/stock-baskets/`; under any other the page is empty, and on another device until it is connected (Settings, Sync). Wealth Atlas is at the same origin, so
   names in `localStorage`, IndexedDB and `navigator.locks` must not be the same as there, and clearing the data of the site clears both apps.
 - **A backup is written to the Mac** (`~/Library/Application Support/wealth-runner/backups/stock-baskets/`) within a minute of each change, and once a day for the prices. The runner keeps the last
   10, and the last of each of 30 days. An empty database is never written, and offers the last backup. A restore writes what was there first.
-- **A new version of the tables** is a version in `local/db.ts` with its upgrade, and `VERSION` in `local/backup.ts` with a way to read an older backup.
+- **The phone has the same data by sync,** through an encrypted copy in the cloud. Each sync replaces one side, so every change to a synced table goes through `store.write`, or a pull
+  erases it. What is synced and when: `sync.md`.
+- **A new version of the tables** is a version in `local/db.ts` with its upgrade, `VERSION` in `local/backup.ts` with a way to read an older backup, and `VERSION` in `local/sync.ts`. A new table is added to `KEPT`
+  and so synced whole, unless `sync.ts` says otherwise.
 - **The runner does anything for who has its code,** so the code is only in this browser's `localStorage`: never in a backup, a log or a price script. A price script can use the network, so it can call the runner, but
   can't read the code. Nothing that others wrote (a script, a web page, Claude's answer) may run in this page. A value script of Wealth Atlas can read the code and the baskets, because it runs at the
   same origin: accepted for one simple address (the user's choice, 30 December 2026).

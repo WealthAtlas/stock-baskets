@@ -43,7 +43,11 @@ async function send<T>(path: string, code: string, body?: object): Promise<T> {
 
 export async function runner<T>(path: string, body?: object): Promise<T> {
   const code = localStorage.getItem(CODE);
-  if (!code) throw new NoAnswer('The runner needs its code: put it in Settings', 401);
+  if (!code)
+    throw new NoAnswer(
+      'This needs the wealth-runner on the Mac. There, put its code in Settings',
+      401
+    );
   try {
     return await send<T>(path, code, body);
   } catch (e) {

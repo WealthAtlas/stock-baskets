@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import Logs from './pages/Logs';
 import SettingsPage from './pages/Settings';
 import StockPage from './pages/Stock';
+import { SyncNotice } from './Sync';
 import { makeTheme } from './theme';
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
       <BrowserRouter basename={import.meta.env.BASE_URL}>
         <Layout>
           <BackupNotice />
+          <SyncNotice />
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/baskets" element={<Baskets />} />

@@ -14,7 +14,15 @@ pnpm --dir mcp install                             # for Claude Code
 
 Once in each browser, `pbcopy < ~/Library/Application\ Support/wealth-runner/code` and paste it in Settings, Wealth runner. It lets the page run things on this Mac: give it to nothing else.
 
-Chrome may ask once to let the site reach this computer: allow it. Use always the same browser: the data is in it, and another device opens an empty app. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
+Chrome may ask once to let the site reach this computer: allow it. On the Mac use always the same browser: the data is in it. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
+
+## On the phone
+
+1. On the Mac: Settings, Sync. Choose a passphrase, turn it on, and copy the key ID.
+2. On the phone: open the same address, Settings, Sync. Give the key ID and the passphrase. It is not the key of Wealth Atlas.
+
+The phone shows the baskets and records trades, money and notes. Prices there are those that the Mac sent last, at least once a day while its page is open. Scans, checks and the first buy of a new stock need the Mac.
+If both have changed at once, both ask which copy to keep; the changes of the other are lost.
 
 ## Your data
 

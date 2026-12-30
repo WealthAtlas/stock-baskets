@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sendProblems } from './log';
+import { REPLACED } from './replaced';
 
 export interface Currency {
   code: string;
@@ -434,13 +435,31 @@ export interface BackupState {
   /** why the last try failed, or '' */
   error: string;
   runner: RunnerCode;
+  /** the Mac does the work, not this device */
+  away: boolean;
+}
+
+export interface SyncState {
+  /** this build has a cloud */
+  on: boolean;
+  /** a device without the runner: it shows and records, the Mac does the rest */
+  away: boolean;
+  /** of the copy in the cloud, or '' when this device is not connected */
+  key: string;
+  at: string | null;
+  /** something here is not in the cloud yet */
+  unsent: boolean;
+  /** both have changed: `saved` the cloud, `since` this device */
+  conflict: { saved: string | null; since: string | null } | null;
+  too_large: string;
 }
 
 export interface SettingsPage {
   settings: Settings;
   models: string[];
-  backup: Omit<BackupState, 'runner'>;
+  backup: Omit<BackupState, 'runner' | 'away'>;
   runner: RunnerCode;
+  away: boolean;
   /** may Claude Code use the page? `said`: when it was last connected, 'refused' when the code was wrong, or '' */
   claude_code: { on: boolean; said: string };
 }
@@ -492,9 +511,12 @@ export function usePoll<T>(path: string, ms: number) {
     wanted.current = path;
     void load();
     const id = setInterval(load, ms);
+    const again = () => void load();
+    window.addEventListener(REPLACED, again);
     return () => {
       wanted.current = null;
       clearInterval(id);
+      window.removeEventListener(REPLACED, again);
     };
   }, [load, path, ms]);
   return { data, error, reload: load };

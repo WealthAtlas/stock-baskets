@@ -50,6 +50,7 @@ import { FIGURES, Market, marketOf, type Rates } from './market';
 import { FIRST, readPlan, rulesOf, type Rules } from './plans';
 import { refresh } from './prices';
 import * as store from './store';
+import { catchUp } from './sync';
 import * as yahoo from './yahoo';
 
 /** At searches that let enough companies pass. */
@@ -496,6 +497,7 @@ export async function scan(run: Run): Promise<void> {
   await checkAll(run, ask, market, todo);
   const compared = await giveShares(run, ask, market, r, couldBuy);
 
+  await catchUp(); // what another device changed meanwhile, or saving this is a conflict
   await market.readCasesAgain();
   const cases = new Map(todo.map(s => [s, market.case(s)]));
   const isGone = (s: string) => cases.get(s)!.verdict === 'broken' && proven(cases.get(s)!);
@@ -649,6 +651,7 @@ export async function analyze(run: Run): Promise<void> {
   const compared = await giveShares(run, ask, market, r, followed);
   const indexes = compared.comparison ? await indexMoves(run, b) : [];
   // the user may have set prices or taken a stock out while it ran
+  await catchUp(); // what another device changed meanwhile, or saving this is a conflict
   await market.readCasesAgain();
   const cases = new Map(todo.map(s => [s, market.case(s)]));
   const analysisId = await store.write(async () => {
@@ -662,9 +665,10 @@ export async function analyze(run: Run): Promise<void> {
   tell(market);
   if (analysisId === null)
     throw new Error(`The stocks were checked, but not compared. ${compared.comparison_error}`);
-  await db.analyses.update(analysisId, {
-    'analysis.volatility': await volatilityOf(market),
-  } as object);
+  const volatility = await volatilityOf(market);
+  await store.write(() =>
+    db.analyses.update(analysisId, { 'analysis.volatility': volatility } as object)
+  );
   void note('Scans', `${b.name}: analysis finished`);
 }
 
@@ -680,6 +684,7 @@ export async function checkOne(run: Run): Promise<void> {
     return againstLast(b, rates, await readAll(run, [s], () => c), run.symbol);
   });
   await checkAll(run, asker(run), market, [s]);
+  await catchUp(); // what another device changed meanwhile, or saving this is a conflict
   await market.readCasesAgain();
   const cases = new Map([[s, market.case(s)]]);
   await store.write(async () => {

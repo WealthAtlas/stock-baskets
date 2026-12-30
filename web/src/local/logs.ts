@@ -5,7 +5,16 @@ import { db, type LogRow } from './db';
 const KEEP_DAYS = 14;
 /** Characters kept of a request or a response. */
 const MOST = 20_000;
-export const SOURCES = ['UI', 'Claude', 'Scans', 'Prices', 'Yahoo', 'Alerts', 'Backup'] as const;
+export const SOURCES = [
+  'UI',
+  'Claude',
+  'Scans',
+  'Prices',
+  'Yahoo',
+  'Alerts',
+  'Backup',
+  'Sync',
+] as const;
 export type Source = (typeof SOURCES)[number];
 
 /** On this Mac. */

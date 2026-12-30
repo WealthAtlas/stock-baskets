@@ -1,8 +1,11 @@
 # Sync: design
 
-Status: agreed 30 December 2026, not built. Step 3 of `../../wealth-sync/docs/design.md`, which has the shared client and the order of the steps.
+Built 30 December 2026 in `web/src/local/sync.ts`. Step 3 of `../../wealth-sync/docs/design.md`, which has the shared client and the order of the steps.
 
 `prefix` is `stock-baskets.sync.`: both apps have the same origin, and with the same keys one would overwrite the cloud copy of the other.
+
+Both use the same cloud, so a key can be given to the wrong app. A copy says which app made it, and its version began at 1001: Wealth Atlas, which knows
+no other apps, refuses a version above its own (31) and would else empty itself.
 
 ## What is synced
 
@@ -19,7 +22,7 @@ The latest scan alone takes 89 KB.
 | what a backup leaves out | no | |
 
 **An import never deletes history of the Mac.** For `cases`, `analyses` and `news`, rows older than the incoming latest of the same stock or basket
-stay; newer ones go, or they would win over the cloud's. `scans` stay. What belongs to a basket or stock that is gone is deleted, jobs too.
+stay; newer ones go, or they would win over the cloud's. Two devices can give the same number to different baskets: a basket is the same one when its first bio is. `scans` stay. What belongs to a basket or stock that is gone is deleted, jobs too.
 Backups to the disk still hold everything.
 
 ## When it syncs
@@ -28,6 +31,7 @@ Backups to the disk still hold everything.
   that `finder.ts` adds to an analysis, which will too. No Dexie hooks are needed.
 - **Every 5 minutes, before the background work, and before a job saves its result: `catchUp`.** It is in the loop of `work.ts`, because polling
   stops in a hidden tab, and the Mac's tab usually is one.
+- **Sync never holds up the other work** for more than 20 seconds.
 - **A job doesn't stop a pull.** It is already made for a basket that changes while it runs, and its own tables are not touched.
 - **New prices are pushed once a day,** and with any other change. Each push can turn an edit that is being made on the phone into a conflict, so
   not every half hour.
@@ -37,7 +41,7 @@ Backups to the disk still hold everything.
 
 ## What the user sees
 
-- Settings, "Sync": set up, connect to an existing key, key ID, last sync, disconnect. As in Wealth Atlas.
+- Settings, "Sync": set up (only on a device that has baskets), connect to an existing key, key ID, last sync, disconnect. As in Wealth Atlas.
 - On every page: the conflict with its two answers, or that the data is too large.
 - **On the phone:** look at everything but scans, record trades, money and notes. A first buy of a new stock, scans, checks and news need the Mac
   and say so.
