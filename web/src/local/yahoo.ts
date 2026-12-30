@@ -259,6 +259,26 @@ export function read(symbol: string, info: Info): Figures & { currency: string }
   };
 }
 
+/** Of one stock, now. */
+export const figures = (symbol: string) =>
+  call(
+    'Yahoo',
+    `figures of ${symbol}`,
+    async () => {
+      const [summary, quotes] = await Promise.all([
+        runner<{ quoteSummary: { result: Info[] } }>('/yahoo', { call: 'summary', symbol }),
+        runner<{ quoteResponse: { result: Quote[] } }>('/yahoo', {
+          call: 'quote',
+          symbols: [symbol],
+        }),
+      ]);
+      const [quote] = quotes.quoteResponse.result;
+      if (!quote) throw new Refused(`Yahoo doesn't know ${symbol}`);
+      return read(symbol, merge(summary.quoteSummary.result[0], quote));
+    },
+    () => 'read'
+  );
+
 export type Company = Candidate & { figures: Figures & { currency: string } };
 
 /**

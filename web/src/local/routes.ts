@@ -13,6 +13,7 @@ import * as overview from '../business/overview';
 import { now as nowOf } from '../business/today';
 import { read as readUpload } from '../business/upload';
 import * as backup from './backup';
+import * as bridge from './bridge';
 import * as claude from './claude';
 import type { Index } from './db';
 import * as finder from './finder';
@@ -53,7 +54,7 @@ import { run, ScriptError } from './scripts';
 import * as stocks from './stocks';
 import * as store from './store';
 import * as watch from './watch';
-import { ABOUT, SECTORS } from './yahoo';
+import { ABOUT, figures, SECTORS } from './yahoo';
 
 /** More lines than that can't be read in a chart. */
 const MOST_INDEXES = 5;
@@ -598,6 +599,9 @@ const ROUTES: Record<string, Route> = {
       query.get('q') ?? '',
       (query.get('markets') ?? '').split(',').filter(Boolean)
     ),
+  /** For Claude Code: no page asks it. */
+  'GET /figures': ({ query }) =>
+    figures(yahooSymbol(currencyOf(query.get('currency') ?? ''), query.get('symbol') ?? '')),
   'POST /scripts/try': ({ body }) =>
     tryScript(text(body, 'script'), currencyOf(text(body, 'currency'))),
 
@@ -718,12 +722,18 @@ const ROUTES: Record<string, Route> = {
     models: claude.MODELS,
     topic: await watch.topic(),
     backup: await backup.state(),
+    claude_code: bridge.state(),
   }),
   'POST /settings': async ({ body }) => {
     await claude.saveSettings({ model: text(body, 'model'), effort: text(body, 'effort') });
     return ok;
   },
   'POST /settings/try-claude': claude.attempt,
+  /** The code from mcp/.token, or '' to turn it off. */
+  'POST /claude-code': ({ body }) => {
+    bridge.save(text(body, 'code'));
+    return ok;
+  },
   'GET /backup/state': backup.state,
   'GET /backup': async () => ({ at: (await backup.last())?.at ?? null }),
   'POST /backup': async () => {
@@ -748,7 +758,13 @@ export class Failed extends Error {
   }
 }
 
-export async function answer<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `by`: who asked, for the logs. */
+export async function answer<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  by: logs.Source = 'UI'
+): Promise<T> {
   const [address, query = ''] = path.split('?');
   const asked = address.split('/');
   const route = TABLE.find(
@@ -763,7 +779,7 @@ export async function answer<T>(method: string, path: string, body?: unknown): P
   const start = performance.now();
   /** The pages read again every minute: only what failed or changed something is worth a row. */
   const log = (level: 'INFO' | 'WARNING' | 'ERROR', said: string, response?: unknown) =>
-    void logs.note('UI', `${method} ${address}: ${said}`, {
+    void logs.note(by, `${method} ${address}: ${said}`, {
       level,
       ms: performance.now() - start,
       request: body,

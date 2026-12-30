@@ -15,9 +15,10 @@ flowchart LR
     finder --> yahoo
     finder --> claude["Claude CLI"]
     finder -.->|"its questions"| advisor
-    CC["Claude Code: skills"] --> mcp["baskets mcp: tools"] --> server
+    CC["Claude Code: skills"] --> mcp["mcp/: tools"] <-->|"socket"| copy["the page on 8772, without a server"]
     UI -->|"Discuss with Claude"| runner["wealth-runner: its own repo"] -->|"opens"| CC
-    WA["Wealth Atlas value script"] -->|"unit price only"| server
+    copy -->|"unit price"| runner
+    WA["Wealth Atlas value script"] -->|"unit price only"| runner
     watcher["to build: watcher"] -.-> business
     watcher -.-> ntfy["ntfy: phone"]
 ```
@@ -244,9 +245,16 @@ flowchart LR
 
 ## Claude's tools
 
-`uv run baskets mcp` (`.mcp.json`) gives Claude Code the tools in `technical/tools.py`. Each is one call to the running app on port 8770 (`BASKETS_URL` for another), so the
-rules and figures are the same as in the pages. The skills in `.claude/skills/` say what to do with them: `basket-find`, `basket-record`, `basket-review`.
-A new tool is a route in `server.py` and a function in `tools.py`.
+`mcp/server.js` (`.mcp.json`) gives Claude Code the tools in `mcp/tools.js`. Each is one question to **the open page on port 8772**, answered by the same routes as the pages
+(`web/src/local/bridge.ts`), so the rules and figures are the same. The Python app on 8770 and its data are not reached any more; `uv run baskets mcp`, the same tools for it, goes with Python.
+
+- **Both ends prove that they know a code** (`mcp/.token`, made at the first start, put in the page's Settings once): a price script may use the network, and could play the page or Claude.
+- **The port (47616) is taken by the first question and given back 2 minutes after the last,** so that a session that only develops keeps no other from the baskets. Two at the same time can't.
+- **The page looks for it every 3 seconds,** by the clock of a worker: the browser slows down the timers of a page behind the terminal. A question waits 20 seconds for the page.
+- One tab answers, and a second browser never takes its place. Phone topic, backups and logs are not for Claude.
+
+ The skills in `.claude/skills/` say what to do with them: `basket-find`, `basket-record`, `basket-review`.
+A new tool is a route in `web/src/local/routes.ts` and an entry in `mcp/tools.js`.
 
 "Discuss with Claude" on a basket (`discuss` in `web/src/api.ts`) asks the `wealth-runner` repo's service on `127.0.0.1:8771` to open a terminal with
 `/basket-review` for it. The page sends only the task and the basket's id. Its command is in that repo's `settings.json`, not on the Settings page here.
@@ -274,15 +282,15 @@ minutes after a close, later when the Mac slept then. `business/alerts.py` says 
 
 ## Wealth Atlas
 
-`GET /api/baskets/{id}/unit-price` answers `{"price": 112.4, "currency": "INR", "as_of": "2026-12-29"}`. Only that route allows other origins:
-`https://wealthatlas.github.io` and `http://localhost:3000`. The Wealth Atlas asset is market-priced, with units recorded and this value script:
+The page on 8772 gives each new unit price to the `wealth-runner` (`web/src/local/unitPrices.ts`), which keeps the last one and answers also when the page is closed:
+`GET /unit-price/<basket>` gives `{"price": 112.4, "currency": "INR", "as_of": "2026-12-29"}`, only to the origins of its settings. The Wealth Atlas asset is market-priced, with units recorded and this value script:
 
 ```js
 exports.getValue = async function () {
-  const r = await fetch('http://127.0.0.1:8770/api/baskets/1/unit-price');
+  const r = await fetch('http://127.0.0.1:8771/unit-price/1');
   if (!r.ok) throw new Error('Stock Baskets has no price');
   return (await r.json()).price;
 };
 ```
 
-An unknown price is an error (503), so Wealth Atlas keeps the value it has. What is not tested yet: `docs/bugs.md`.
+No price yet is an error (404), so Wealth Atlas keeps the value it has. When the price becomes unknown, the last known one stays, with its day. The Python app still answers at its old address, for its own data. What is not tested yet: `docs/bugs.md`.

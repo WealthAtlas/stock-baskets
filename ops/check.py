@@ -29,6 +29,7 @@ STATE = REPO / ".check/state.json"
 GROUPS = {
     "python": ("src/", "tests/", "configs/", "pyproject.toml", "uv.lock", ".python-version"),
     "web": ("web/",),
+    "mcp": ("mcp/",),
 }
 ALL = ("ops/check.py",)  # a change to the checks runs every check
 MONEY = ["src/baskets/business/growth.py", "src/baskets/business/changes.py"]
@@ -271,16 +272,19 @@ def check(groups: list[str], base: str, ci: bool) -> tuple[dict[str, str], int]:
                     start(f"web: {x}", "pnpm", "--dir", "web", "run", x)
                 if ci:  # not on the Mac: the running app serves web/dist
                     start("web: build", "pnpm", "--dir", "web", "exec", "vite", "build")
-            if groups:  # the figures exist twice until the Python code goes: docs/no-backend.md
+            if "mcp" in groups:
+                start("mcp: tests", "pnpm", "--dir", "mcp", "test")
+            twice = [g for g in groups if g != "mcp"]
+            if twice:  # the figures exist twice until the Python code goes: docs/no-backend.md
                 start(
-                    f"{groups[0]}: figures the same in both",
+                    f"{twice[0]}: figures the same in both",
                     sys.executable,
                     "ops/compare.py",
                     "--random",
                     "100",
                 )
                 start(
-                    f"{groups[0]}: answers the same in both",
+                    f"{twice[0]}: answers the same in both",
                     sys.executable,
                     "ops/compare_routes.py",
                     "--sessions",

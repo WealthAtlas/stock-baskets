@@ -22,7 +22,8 @@ After an update that changes the tables, `before-version-2.db` holds the data as
 
 ## Work with Claude
 
-Start `claude` in this folder with the app running, and allow the `baskets` MCP server once. Or press "Discuss with Claude" on a basket, which opens it for you
+Open <http://127.0.0.1:8772>, the version without a server (`docs/no-backend.md`): Claude works with its baskets. Start `claude` in this folder and allow the `baskets` MCP server.
+Once in each browser: `pbcopy < mcp/.token`, then paste it in Settings, Claude Code. In a new clone, run `pnpm --dir mcp install` first. Or press "Discuss with Claude" on a basket, which opens it for you
 (needs `../wealth-runner/install.sh` once). Then ask in your own words:
 
 - "Find stocks for my exporters basket" (`basket-find`)

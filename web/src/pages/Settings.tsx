@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { BackupSection } from '../Backup';
-import { day, usePoll, usePost, type SettingsPage } from '../api';
+import { day, moment, usePoll, usePost, type SettingsPage } from '../api';
 import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -160,6 +160,60 @@ function Phone({ topic, open, again }: { topic: string; open: boolean; again: ()
   );
 }
 
+/** Lets a session of Claude Code in this repo work with the baskets. */
+function ClaudeCode({ on, said, again }: { on: boolean; said: string; again: () => void }) {
+  const [code, setCode] = useState('');
+  const { busy, err, post } = usePost();
+  const save = async (x: string) => {
+    if (await post('/claude-code', { code: x })) {
+      setCode('');
+      again();
+    }
+  };
+  const last = said ? `Last connected ${moment(said)}.` : 'It has not connected yet.';
+  return (
+    <Section title="Claude Code" padded>
+      <Stack spacing={2} sx={{ maxWidth: 720 }}>
+        <Typography variant="body2" color="text.secondary">
+          A session of Claude Code in the stock-baskets folder, also the one that “Discuss with
+          Claude” opens, reads and changes the baskets of this browser while this page is open. It
+          needs the code in stock-baskets/mcp/.token once.
+          {on && said !== 'refused' && ` It is on. ${last}`}
+        </Typography>
+        {said === 'refused' && (
+          <Alert severity="error">The code is not the one in mcp/.token. Paste it again.</Alert>
+        )}
+        {err && <Alert severity="error">Not saved: {err}</Alert>}
+        {on && said !== 'refused' ? (
+          <div>
+            <Button loading={busy} onClick={() => save('')}>
+              Turn off
+            </Button>
+          </div>
+        ) : (
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Field
+              label="Code"
+              type="password"
+              value={code}
+              onChange={(e: { target: { value: string } }) => setCode(e.target.value)}
+            />
+            <Button
+              variant="outlined"
+              loading={busy}
+              disabled={!code.trim()}
+              sx={{ flexShrink: 0 }}
+              onClick={() => save(code)}
+            >
+              Turn on
+            </Button>
+          </Stack>
+        )}
+      </Stack>
+    </Section>
+  );
+}
+
 export default function Settings() {
   const { data, error, reload } = usePoll<SettingsPage>('/settings', 3_600_000);
   return (
@@ -170,6 +224,7 @@ export default function Settings() {
           <>
             <Phone topic={p.topic} open={Boolean(p.backup)} again={reload} />
             {p.backup && <BackupSection state={p.backup} again={reload} />}
+            {p.claude_code && <ClaudeCode {...p.claude_code} again={reload} />}
             <Form p={p} />
           </>
         )}

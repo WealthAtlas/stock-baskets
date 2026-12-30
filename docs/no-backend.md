@@ -1,6 +1,6 @@
 # Design: Stock Baskets without its own backend
 
-Status: **agreed on 30 December 2026. Steps 1 to 4 are built, step 4 is not accepted yet.** Until it is there are two versions: the Python app on port 8770, which counts, and the new one on 8772 with a copy of the data. When all of it is built, `architecture.md` says how it is and this file goes.
+Status: **agreed on 30 December 2026. Steps 1 to 5 are built.** Until a scan with real answers of Claude is accepted there are two versions: the Python app on port 8770, and the new one on 8772 with a copy of the data. Claude Code already works with the new one. When all of it is built, `architecture.md` says how it is and this file goes.
 
 Stock Baskets stays its own app and repo. It works like Wealth Atlas: the page holds the data and works out the figures, in the browser. The Python server goes.
 What a page can't do is done by `wealth-runner` (it was `claude-launcher`), a small service on the Mac that knows nothing about baskets.
@@ -75,7 +75,7 @@ hears no amounts, no orders. The traps in `data-sources.md` move with their test
 
 ## Order of work
 
-The Python app stays the one that counts until step 4 is accepted.
+The Python app stays until step 4 is accepted.
 
 1. **Runner.** Built.
 2. **Figures.** Built: `web/src/business/`, with its tests. `uv run python ops/compare.py` asks the Python code and the new code the same and compares every answer, for a copy of the real
@@ -88,9 +88,9 @@ The Python app stays the one that counts until step 4 is accepted.
 4. **Claude.** Built: `web/src/advisor/`, and in `web/src/local/` the finder, news, Yahoo and `jobs.ts`, which runs what takes minutes. Every answer that a job got from outside is saved, so a
    page closed halfway starts the job from the top, with the same answers, and asks only for what is missing. After 6 hours it says to start it again.
    `ops/compare_routes.py --claude 8` compares it too, on a made-up market with made-up answers (`ops/made_up.py`): every question to Claude and every page after it, with the page closed in the middle.
-   **Accepted when** both have shown the same figures for a week, side by side on two addresses, from the same data: Claude answers differently each time, so run a scan in one and bring the
-   data over. Then the new one takes over port 8770 and gets its data there from the last backup.
-5. **Claude Code and Wealth Atlas.** The relay and tools, the unit price.
+   **Accepted when** the user has seen a scan with real answers (the week side by side was dropped on 30 December 2026). Then the new one takes over port 8770 and gets its data there from
+   the last backup.
+5. **Claude Code and Wealth Atlas.** Built: `mcp/` with `web/src/local/bridge.ts`, and `web/src/local/unitPrices.ts`. How they work: `architecture.md`.
 6. **Remove Python:** `src/`, its tests, its service; rewrite `architecture.md`, the README, `ops/check.py` and the crew profile. The old database is kept as a file.
 
 **What it costs:** about 2,000 lines of logic to port with care, and as many of the finder, prices, alerts and Yahoo, some of which the runner takes. The server, store and tools (2,200) become much

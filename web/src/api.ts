@@ -439,6 +439,8 @@ export interface SettingsPage {
   last_copy?: string | null;
   /** of the page that works without the server */
   backup?: BackupState;
+  /** may Claude Code use the page? `said`: when it was last connected, 'refused' when the code was wrong, or '' */
+  claude_code?: { on: boolean; said: string };
 }
 
 export interface AlertRow {

@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "baskets": {
-      "command": "uv",
-      "args": ["run", "baskets", "mcp"]
+      "command": "node",
+      "args": ["mcp/server.js"]
     }
   }
 }
