@@ -1,6 +1,10 @@
-/** What the page does by itself while it is open: prices, alerts and backups. One tab does it, or two would ask and send twice. */
+/**
+ * What the page does by itself while it is open: prices, alerts, backups, and going on with what Claude was doing when it was
+ * closed. One tab does it, or two would ask and send twice.
+ */
 import * as backup from './backup';
 import { db } from './db';
+import { goOn } from './jobs';
 import { note } from './logs';
 import { refresh } from './prices';
 import { now } from './store';
@@ -10,6 +14,7 @@ const LOOK = 30_000;
 const REFRESH = 30 * 60_000;
 
 async function tick(): Promise<void> {
+  await goOn();
   // looks at the clock on the wall: a timer stands still while the Mac sleeps. Saved, so that a reload doesn't ask again
   const last = Date.parse((await db.notes.get('refreshed'))?.value ?? '');
   if (!(Math.abs(Date.now() - last) < REFRESH)) {

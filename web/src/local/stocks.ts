@@ -5,46 +5,28 @@
 import { db, type Index } from './db';
 import { call, note } from './logs';
 import { MARKETS, markets, ownSymbol, place, type Market } from './markets';
-import { runner } from './net';
+import { ask, MOST, query } from './yahoo';
 
 const WEEK = 7 * 86_400_000;
 /** After a failure. */
 const AGAIN = 600_000;
-/** The most that Yahoo gives at once. */
-const PAGE = 250;
 const failed = new Map<string, number>();
-
-interface Quote {
-  symbol: string;
-  longName?: string;
-  shortName?: string;
-  currency?: string;
-  quoteType?: string;
-}
 
 /** In the currency of the market, the largest first. */
 async function readAll(m: Market): Promise<Index[]> {
-  const is = (field: string, x: string) => ({ operator: 'EQ', operands: [field, x] });
-  const query = {
-    operator: 'AND',
-    operands: [
-      is('region', m.region),
-      { operator: 'OR', operands: m.exchanges.map(x => is('exchange', x)) },
-    ],
-  };
   const out = new Map<string, string>();
-  for (let offset = 0; ; offset += PAGE) {
-    const { finance } = await runner<{
-      finance: { result: { total: number; quotes: Quote[] }[] };
-    }>('/yahoo', { call: 'screen', query, offset, size: PAGE });
-    const { total, quotes } = finance.result[0];
+  for (let offset = 0; ; offset += MOST) {
+    const { total, quotes } = await ask(
+      query(m, { filters: [], sectors: [], industries: [] }),
+      offset
+    );
     for (const x of quotes) {
       const name = x.longName || x.shortName;
       const currency = x.currency === 'GBp' ? 'GBP' : x.currency;
       if (name && currency === m.code && x.quoteType === 'EQUITY' && !out.has(x.symbol))
         out.set(x.symbol, name);
     }
-    if (offset + PAGE >= total || !quotes.length) break;
+    if (offset + MOST >= total || !quotes.length) break;
   }
   if (!out.size) throw new Error("Yahoo's list is empty");
   return [...out].map(([symbol, name]) => ({

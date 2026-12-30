@@ -1,7 +1,8 @@
 /**
  * The database in the browser. A row has the names that the pages and the old database use.
  *
- * A change to a table is a new version here, and `VERSION` in backup.ts, which reads what earlier versions wrote.
+ * A change to a table is a new version here; to one in a backup (KEPT), also `VERSION` in backup.ts, which reads what earlier
+ * versions wrote.
  */
 import Dexie, { type EntityTable, type Table } from 'dexie';
 import type { Strategy } from '../advisor/strategy';
@@ -120,7 +121,21 @@ export interface LogRow {
   request: string | null;
   response: string | null;
 }
-type Saved = Record<string, unknown> & { at: string };
+/** What Claude does for a basket, one at a time: see jobs.ts. */
+export interface JobRow {
+  basket_id: number;
+  what: 'scan' | 'analysis' | 'check' | 'news';
+  /** of a check */
+  symbol: string;
+  began: number;
+  running: boolean;
+  step: string;
+  /** why it did not finish, or "" */
+  error: string;
+  /** what it found is saved: it is not done again */
+  saved: boolean;
+}
+export type Saved = Record<string, unknown> & { at: string };
 
 class Baskets extends Dexie {
   baskets!: EntityTable<BasketRow, 'id'>;
@@ -149,6 +164,10 @@ class Baskets extends Dexie {
   /** not in a backup: every stock of a market, the largest company first */
   lists!: Table<{ code: string; at: number; rows: Index[] }, string>;
   /** not in a backup */
+  jobs!: Table<JobRow, number>;
+  /** not in a backup: what a job got from outside so far, so that it can go on after the page was closed */
+  answers!: Table<{ basket_id: number; key: string; value: unknown }, [number, string]>;
+  /** not in a backup */
   logs!: EntityTable<LogRow, 'id'>;
 
   constructor() {
@@ -174,6 +193,7 @@ class Baskets extends Dexie {
       lists: 'code',
       logs: '++id, day',
     });
+    this.version(2).stores({ jobs: 'basket_id', answers: '[basket_id+key], basket_id' });
   }
 }
 
@@ -196,5 +216,7 @@ export const OF_BASKET = [
   'news',
   'watched',
 ] as const;
+/** What Claude is doing in a basket. */
+export const OF_JOB = ['jobs', 'answers'] as const;
 /** What a backup holds. */
 export const KEPT = ['baskets', ...OF_BASKET, 'settings'] as const;

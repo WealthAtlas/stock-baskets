@@ -383,6 +383,7 @@ class Finder:
         self.check_all(market, [*sorted(market.held), *(x.symbol for x in could_buy)], step)
         compared, failed = self.give_shares(market, r, could_buy, step)
 
+        self.read_cases_again(market)
         cases = {s: market.case(s) for s in [*market.held, *(x.symbol for x in could_buy)]}
         gone = {s for s in market.held if cases[s].verdict == "broken" and cases[s].proven()}
         fits = Basket({s: market.sector(s) for s in market.held - gone}, r.stocks)
@@ -399,6 +400,11 @@ class Finder:
         for s, o in market.answers.items():
             log.info("%s: Claude on %s, %s: %s", basket["name"], s, o["verdict"], o["summary"])
         log.info("%s: scan finished, %s new stocks picked", basket["name"], len(picks))
+
+    def read_cases_again(self, market: Market) -> None:
+        """The user may have set prices since they were read: theirs are never replaced."""
+        now = self.store.cases(market.basket["id"])
+        market.cases = {s: now[name] for s, name in market.own.items() if name in now}
 
     def keep(self, market: Market, cases: dict[str, Case], picks: list[str], step: Step) -> None:
         """Saves the case of what is in the basket and of the picks, which are followed from now on. What an earlier scan put there and this one
@@ -499,8 +505,8 @@ class Finder:
         self.check_all(market, [*sorted(market.held), *(x.symbol for x in followed)], step)
         compared, failed = self.give_shares(market, r, followed, step)
         # the user may have set prices or taken a stock out while it ran
-        there, now = self.store.assets(i), self.store.cases(i)
-        market.cases = {s: now[name] for s, name in market.own.items() if name in now}
+        there = self.store.assets(i)
+        self.read_cases_again(market)
         looked = [*market.held, *(x.symbol for x in followed)]
         self.store.save_cases(i, {market.own[s]: market.case(s) for s in looked if market.own[s] in there})
         if not compared:  # what was said of the whole before stays
@@ -542,6 +548,7 @@ class Finder:
         self.check_all(market, [s], step)
         if s in market.errors:
             raise RuntimeError(market.errors[s])
+        self.read_cases_again(market)
         self.store.save_cases(basket["id"], {symbol: market.case(s)})
 
     def company(self, basket: dict[str, Any], symbol: str) -> dict[str, Any]:
@@ -644,7 +651,7 @@ class Finder:
             }
             for s in best
         ]
-        held = [f"{market.names[s]} ({s})" for s in market.held]
+        held = [f"{market.names[s]} ({s})" for s in sorted(market.held)]
 
         def one(some: list[dict[str, Any]]) -> None:
             try:

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from test_ranking import stock
 
 from baskets.advisor import belongs, comparison, holding, opinion, rules, strategy
+from baskets.business.case import Case
 from baskets.business.changes import Refused
 from baskets.technical import claude, finder, scripts, today, yahoo
 from baskets.technical.config import currencies
@@ -224,6 +225,23 @@ def test_an_analysis_changes_the_cases_and_not_the_stocks(s: Store, monkeypatch:
     assert (
         whole and whole["comparison"]["shares"] and whole["scored_against"] == scan["at"] and not whole["old"]
     )
+
+
+def test_prices_that_the_user_sets_during_a_scan_or_a_check_win(
+    s: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f, b = Finder(s), s.basket(1)
+    assert b
+    for work in (lambda: go(s), lambda: f.run(b, lambda step: f.check_one(b, "HELD", step))):
+        s.save_cases(1, {"HELD": Case(day=TODAY, sell_below=7)})
+
+        def meanwhile(_: str) -> dict[str, Any]:
+            s.save_cases(1, {"HELD": replace(s.cases(1)["HELD"], sell_below=5, by="you")})
+            return STANDS
+
+        answers(monkeypatch, holding=meanwhile)
+        work()
+        assert (s.cases(1)["HELD"].sell_below, s.cases(1)["HELD"].by) == (5, "you")
 
 
 def test_claude_out_of_reach_changes_nothing(s: Store, monkeypatch: pytest.MonkeyPatch) -> None:

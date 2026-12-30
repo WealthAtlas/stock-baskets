@@ -1,6 +1,6 @@
 import { Alert, Box, LinearProgress, Link as MuiLink, Typography } from '@mui/material';
 import { useEffect, useRef } from 'react';
-import { ticker, usePoll, type Comparison, type Job, type Opinion } from '../api';
+import { LOCAL, ticker, usePoll, type Comparison, type Job, type Opinion } from '../api';
 
 export const CHECK = {
   fits: 'Nothing against it',
@@ -84,7 +84,10 @@ export function Working({ id, onDone }: { id: number; onDone: () => void }) {
     return (
       <Box role="status">
         <Typography variant="body2" sx={{ mb: 1 }}>
-          {job?.step}. You can leave this page.
+          {job?.step}.{' '}
+          {LOCAL
+            ? 'Leave the app open in a tab. Closed, it goes on when you open it again.'
+            : 'You can leave this page.'}
         </Typography>
         <LinearProgress aria-label="Claude is working" />
       </Box>

@@ -260,6 +260,8 @@ export interface Basket extends Summary {
   today: string;
   now: Now;
   whole: Whole | null;
+  /** held stocks whose news of today Claude did not read yet; not there when the server reads it by itself */
+  news_unread?: string[];
   strategy: Strategy;
   limits: Limits;
   assets: Holding[];
@@ -410,8 +412,8 @@ export interface Finder {
 }
 
 export interface Settings {
-  /** what runs Claude, with its arguments */
-  command: string;
+  /** what runs Claude, with its arguments; without the server it is a setting of the wealth-runner */
+  command?: string;
   model: string;
   effort: string;
 }
@@ -427,19 +429,17 @@ export interface BackupState {
   error: string;
 }
 
-export interface ServerSettings {
+export interface SettingsPage {
   settings: Settings;
   models: string[];
-  /** the folder with the data */
-  home: string;
-  last_copy: string | null;
-}
-
-/** `backup`: of the page that works without the server. */
-export type SettingsPage = {
   /** where the messages to the phone go; '' when they are off */
   topic: string;
-} & ((ServerSettings & { backup?: undefined }) | { backup: BackupState });
+  /** the server's: the folder with the data, and its last copy */
+  home?: string;
+  last_copy?: string | null;
+  /** of the page that works without the server */
+  backup?: BackupState;
+}
 
 export interface AlertRow {
   id: number;

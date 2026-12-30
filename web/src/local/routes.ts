@@ -2,7 +2,9 @@
  * What the pages ask, answered in the browser. Each route checks the input, calls the code and returns its answer, as the
  * Python server did: same names, same answers.
  */
-import { COUNTS, words } from '../advisor/strategy';
+import { put, Unusable } from '../advisor/model';
+import * as advice from '../advisor/strategy';
+import { COUNTS, words, type Strategy } from '../advisor/strategy';
 import { newCase, setByUser } from '../business/case';
 import { Refused, Short } from '../business/changes';
 import { addDays, type Day } from '../business/days';
@@ -11,7 +13,10 @@ import * as overview from '../business/overview';
 import { now as nowOf } from '../business/today';
 import { read as readUpload } from '../business/upload';
 import * as backup from './backup';
+import * as claude from './claude';
 import type { Index } from './db';
+import * as finder from './finder';
+import { INDUSTRIES } from './industries';
 import {
   dayOf,
   maybeDay,
@@ -22,7 +27,9 @@ import {
   text,
   type Body,
 } from './input';
+import * as jobs from './jobs';
 import * as logs from './logs';
+import { marketOf } from './market';
 import {
   currencies,
   INDEXES,
@@ -39,26 +46,24 @@ import {
   type Market,
 } from './markets';
 import { NoAnswer } from './net';
-import { readPlan, rulesOf } from './plans';
+import { unread } from './news';
+import { angleOf, readPlan, rulesOf } from './plans';
 import { refresh } from './prices';
 import { run, ScriptError } from './scripts';
 import * as stocks from './stocks';
 import * as store from './store';
 import * as watch from './watch';
+import { ABOUT, SECTORS } from './yahoo';
 
 /** More lines than that can't be read in a chart. */
 const MOST_INDEXES = 5;
 const LIMITS = ['stocks', 'max_share', 'max_sector', 'min_cash', 'part_shares'] as const;
 /** Twice the time between two looks at the prices. */
 const LATE = 60 * 60_000;
-/** After this the page asks for a new analysis. */
-const STALE = 7 * 86_400_000;
-/** Of a saved scan: the page can't show earlier ones. */
-const SCAN_FORMAT = 2;
 
 /** Said when a text is for the user, and logged as a refusal. */
 const isExpected = (e: unknown) =>
-  e instanceof Refused || e instanceof ScriptError || e instanceof NoAnswer;
+  [Refused, ScriptError, NoAnswer, Unusable].some(known => e instanceof known);
 
 interface Asked {
   /** the basket's */
@@ -200,23 +205,6 @@ async function fetchNow(id: number, symbol: string, again = false) {
   return { prices_error: (await store.fetches(id)).get(symbol)?.error ?? '' };
 }
 
-/** What Claude last said of the whole basket, in a scan or an analysis, whichever is newer. */
-async function onTheWhole(id: number) {
-  const [last, analysis] = await Promise.all([store.lastScan(id), store.lastAnalysis(id)]);
-  const scan = last?.format === SCAN_FORMAT ? last : null;
-  let found = analysis;
-  if (scan && (!found || found.at < scan.at)) {
-    const { at, comparison, comparison_error, volatility, indexes } = scan;
-    found = { at, comparison, comparison_error, volatility, indexes, scored_against: at };
-  }
-  return found && { ...found, old: Date.now() - Date.parse(found.at) > STALE };
-}
-
-const later: Route = () => {
-  throw new Refused(
-    'Claude is not in this version yet. Use the app at http://127.0.0.1:8770 for it'
-  );
-};
 const ok = { ok: true };
 
 // --- one basket
@@ -287,7 +275,8 @@ async function show({ id }: Asked) {
     ...(await head(b, today)),
     today,
     now: await nowIn(b, today),
-    whole: await onTheWhole(id),
+    whole: await finder.onTheWhole(id),
+    news_unread: await unread(b),
     strategy: await store.strategy(id),
     limits: Object.fromEntries(LIMITS.map(k => [k, rules[k]])),
     assets: rows.map(r => ({ ...about(r.symbol), ...r })),
@@ -461,6 +450,89 @@ async function editEvent({ id, event, body }: Asked) {
   return ok;
 }
 
+// --- Claude
+
+/** Claude's proposal from the bio. Nothing is saved. */
+async function draftStrategy({ id }: Asked) {
+  const { b } = await find(id);
+  if (!b.bio) throw new Refused('This basket has no bio. Write what it is after first');
+  const asked = advice.prompt(b.name, b.bio, words(await store.strategy(id)));
+  return put<Strategy & { unclear: string }>(advice.QUESTION, claude.asker(), asked);
+}
+
+async function analyze({ id }: Asked) {
+  const { b } = await find(id);
+  if (!(await marketOf(b)).own.size)
+    throw new Refused('Nothing is held or followed yet. Find stocks first');
+  await jobs.start(id, 'analysis');
+  return ok;
+}
+
+async function checkStock({ id, symbol }: Asked) {
+  await find(id);
+  if (!(await store.assets(id)).has(symbol)) throw new Refused(`${symbol} is not in this basket`);
+  await jobs.start(id, 'check', symbol);
+  return ok;
+}
+
+/** The basket's rules, what they can be made of, how far a scan is, and the last one that finished. */
+async function showFinder({ id }: Asked) {
+  const { home } = await find(id);
+  return {
+    rules: await rulesOf(id),
+    fields: ABOUT,
+    sectors: SECTORS,
+    industries: Object.values(INDUSTRIES).flat().sort(),
+    job: await jobs.show(id),
+    scan: await finder.lastScan(id),
+    added: [...(await store.assets(id)).keys()].map(s => yahooSymbol(home, s)),
+  };
+}
+
+/** `from_bio`: Claude sets the searches; or else the user's own is given. */
+async function saveRules({ id, body }: Asked) {
+  const { b } = await find(id);
+  if (body.from_bio === true) {
+    await finder.saveRules(b, null);
+    return ok;
+  }
+  const given = body.filters ?? [];
+  if (!Array.isArray(given)) throw new Refused('filters: a list is needed');
+  const filters = (given as Body[]).map(f => ({
+    field: text(f, 'field'),
+    min: maybeNumber(f, 'min'),
+    max: maybeNumber(f, 'max'),
+    why: '',
+  }));
+  const [sectors, industries] = [maybeTexts(body, 'sectors'), maybeTexts(body, 'industries')];
+  const own = { filters, sectors: sectors ?? [], industries: industries ?? [] };
+  await finder.saveRules(b, angleOf(own));
+  return ok;
+}
+
+async function startScan({ id }: Asked) {
+  const { b } = await find(id);
+  finder.check(b, await rulesOf(id));
+  await jobs.start(id, 'scan');
+  return ok;
+}
+
+/** Puts a stock of the last scan into the basket, ready for a buy. */
+async function addFound({ id, symbol }: Asked) {
+  const { b, home, today } = await find(id);
+  const x = (await finder.lastScan(id))?.stocks.find(s => s.symbol === symbol);
+  if (!x) throw new Refused(`${symbol} is not in the last scan`);
+  const market = MARKETS[x.currency];
+  const { suffix } = market;
+  const there = suffix && symbol.endsWith(suffix) ? symbol.slice(0, -suffix.length) : symbol;
+  const own = ownSymbol(home, market, there);
+  const already = await inBasket(b, own);
+  if (already) throw new Refused(`${already} is already in this basket`);
+  const asset = await stock(b, own, x.name);
+  await store.addAsset(id, asset, today);
+  return { symbol: asset.symbol, ...(await fetchNow(id, asset.symbol)) };
+}
+
 // --- alerts, settings
 
 async function showAlerts() {
@@ -565,7 +637,7 @@ const ROUTES: Record<string, Route> = {
     return ok;
   },
   'POST /baskets/:id/strategy': saveStrategy,
-  'POST /baskets/:id/strategy/draft': later,
+  'POST /baskets/:id/strategy/draft': draftStrategy,
 
   'POST /baskets/:id/assets': addAsset,
   'POST /baskets/:id/assets/:symbol': changeAsset,
@@ -575,8 +647,9 @@ const ROUTES: Record<string, Route> = {
     return ok;
   },
   'POST /baskets/:id/assets/:symbol/case': setCase,
-  'POST /baskets/:id/assets/:symbol/check': later,
-  'GET /baskets/:id/assets/:symbol/company': later,
+  'POST /baskets/:id/assets/:symbol/check': checkStock,
+  'GET /baskets/:id/assets/:symbol/company': async ({ id, symbol }) =>
+    finder.company((await find(id)).b, symbol),
   'GET /baskets/:id/assets/:symbol/chart': async ({ id, symbol }) => {
     const { today } = await find(id);
     return overview.stockChart(await store.events(id), await store.prices(id), symbol, today);
@@ -608,12 +681,19 @@ const ROUTES: Record<string, Route> = {
     return ok;
   },
 
-  'POST /baskets/:id/analyze': later,
-  'GET /baskets/:id/job': () => ({ running: false, step: '', error: '' }),
-  'GET /baskets/:id/find': later,
-  'POST /baskets/:id/find/rules': later,
-  'POST /baskets/:id/find/scan': later,
-  'POST /baskets/:id/find/add/:symbol': later,
+  'POST /baskets/:id/analyze': analyze,
+  /** Of what is held. */
+  'POST /baskets/:id/news': async ({ id }) => {
+    await find(id);
+    await jobs.start(id, 'news');
+    return ok;
+  },
+  /** How far Claude is with a scan or a check, or why the last one failed. */
+  'GET /baskets/:id/job': ({ id }) => jobs.show(id),
+  'GET /baskets/:id/find': showFinder,
+  'POST /baskets/:id/find/rules': saveRules,
+  'POST /baskets/:id/find/scan': startScan,
+  'POST /baskets/:id/find/add/:symbol': addFound,
 
   'GET /alerts': showAlerts,
   'POST /phone': async ({ body }) => {
@@ -633,7 +713,17 @@ const ROUTES: Record<string, Route> = {
   'GET /logs/:day/:id': ({ id }) => logs.row(id),
   'POST /logs': addLogs,
 
-  'GET /settings': async () => ({ topic: await watch.topic(), backup: await backup.state() }),
+  'GET /settings': async () => ({
+    settings: await claude.settings(),
+    models: claude.MODELS,
+    topic: await watch.topic(),
+    backup: await backup.state(),
+  }),
+  'POST /settings': async ({ body }) => {
+    await claude.saveSettings({ model: text(body, 'model'), effort: text(body, 'effort') });
+    return ok;
+  },
+  'POST /settings/try-claude': claude.attempt,
   'GET /backup/state': backup.state,
   'GET /backup': async () => ({ at: (await backup.last())?.at ?? null }),
   'POST /backup': async () => {

@@ -1,12 +1,12 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { BackupSection } from '../Backup';
-import { day, usePoll, usePost, type ServerSettings, type SettingsPage } from '../api';
+import { day, usePoll, usePost, type SettingsPage } from '../api';
 import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-function Form({ p }: { p: ServerSettings }) {
+function Form({ p }: { p: SettingsPage }) {
   const [x, setX] = useState(p.settings);
   /** what the last button did */
   const [done, setDone] = useState('');
@@ -46,14 +46,18 @@ function Form({ p }: { p: ServerSettings }) {
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 Finds stocks from the bio and checks them on the web, through the Claude Code CLI.
+                {x.command === undefined &&
+                  ' Which command runs it is set in wealth-runner/settings.json.'}
               </Typography>
             </div>
-            <Field
-              label="Command"
-              required
-              {...field('command')}
-              helperText="claude-personal needs --provider: without it, it uses the provider that was used last"
-            />
+            {x.command !== undefined && (
+              <Field
+                label="Command"
+                required
+                {...field('command')}
+                helperText="claude-personal needs --provider: without it, it uses the provider that was used last"
+              />
+            )}
             <Stack direction="row" spacing={2}>
               <Field select label="Model" slotProps={SELECT} {...field('model')}>
                 {p.models.map(m => (
@@ -87,10 +91,12 @@ function Form({ p }: { p: ServerSettings }) {
           </Button>
           {done && <Typography variant="body2">{done}</Typography>}
         </Stack>
-        <Typography variant="body2" color="text.secondary">
-          Your data is in {p.home}. Last copy: {day(p.last_copy)}. A copy is made before the first
-          change of each day.
-        </Typography>
+        {p.home && (
+          <Typography variant="body2" color="text.secondary">
+            Your data is in {p.home}. Last copy: {day(p.last_copy)}. A copy is made before the first
+            change of each day.
+          </Typography>
+        )}
       </Stack>
     </form>
   );
@@ -163,7 +169,8 @@ export default function Settings() {
         {p => (
           <>
             <Phone topic={p.topic} open={Boolean(p.backup)} again={reload} />
-            {p.backup ? <BackupSection state={p.backup} again={reload} /> : <Form p={p} />}
+            {p.backup && <BackupSection state={p.backup} again={reload} />}
+            <Form p={p} />
           </>
         )}
       </Loaded>

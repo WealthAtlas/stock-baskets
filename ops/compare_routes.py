@@ -1,25 +1,30 @@
 """Uses the Python app and the page's own version (web/src/local) in the same way and compares every answer: `uv run python ops/compare_routes.py`.
 
 First everything that the pages show of a copy of the real database, brought over with export.py. Then sessions of a user at random: baskets,
-trades, corrections, mistakes, scripts that fail, looks for alerts at later times. No script runs and nothing leaves the Mac: both get the same made-up prices. It goes
-when the Python code goes (docs/no-backend.md).
+trades, corrections, mistakes, scripts that fail, looks for alerts at later times. And sessions with Claude: scans, analyses, checks, news and drafts, in which the page is
+closed halfway through every second one and opened again. No script runs and nothing leaves the Mac: both get the same made-up prices, companies and answers (made_up.py),
+and Claude has to be asked the same. It goes when the Python code goes (docs/no-backend.md).
 """
 
 import argparse
 import json
+import logging
 import random
 import subprocess
 import tempfile
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+import made_up
 from export import backup
 from fastapi.testclient import TestClient
 
-from baskets.technical import scripts, watch, yahoo
+from baskets.technical import claude, finder, news, scripts, watch, yahoo
 from baskets.technical.config import HOME, Currency, currencies, markets
 from baskets.technical.server import make_app
 from baskets.technical.store import Store
@@ -101,6 +106,28 @@ class App:
             return None
         self.done.append({**x, "answer": said})
         return said
+
+    def work(self, path: str) -> None:
+        """What Claude does in the background, to its end."""
+        if self.ask("POST", path, {}) is None:
+            return
+        job = f"/baskets/{path.split('/')[2]}/job"
+        while self.web.get(f"/api{job}").json()["running"]:
+            time.sleep(0.002)
+        self.done[-1]["work"] = self.web.get(f"/api{job}").json()
+
+    def news(self, basket_id: int) -> None:
+        """Of one basket, as the button of the page's own version does."""
+        store = SimpleNamespace(
+            **{
+                k: getattr(self.store, k) for k in ("assets", "news", "events", "prices", "cases", "strategy")
+            },
+            **{k: getattr(self.store, k) for k in ("save_news", "save_cases")},
+            baskets=lambda: [b for b in self.store.baskets() if b["id"] == basket_id],
+        )
+        news.read_all(store, made_up.ask, datetime.now(UTC))  # type: ignore[arg-type]
+        watch.look(self.store, store.baskets()[0], datetime.now(UTC))
+        self.done.append({"method": "POST", "path": f"/baskets/{basket_id}/news", "body": {}, "news": True})
 
     def look(self, now: datetime) -> None:
         """For alerts, as the app does by itself."""
@@ -319,15 +346,143 @@ def session(app: App, steps: int) -> None:
     app.see()
 
 
+class Exact(datetime):
+    """Here a scan and an analysis come in the same second, and the newer one counts."""
+
+    def isoformat(self, sep: str = "T", timespec: str = "auto") -> str:
+        return super().isoformat(sep)
+
+
+def with_claude(app: App, steps: int) -> None:
+    """A basket or two that Claude finds stocks for."""
+    for currency, where in ANY.sample(
+        [("GBP", ["GBP", "USD", "EUR"]), ("INR", ["INR"]), ("USD", ["USD"]), ("GBP", ["GBP", "INR"])], 2
+    ):
+        x = {"name": "Exporters", "currency": currency, "markets": where, "bio": "Win export – orders"}
+        app.ask("POST", "/baskets", x)
+    for b in app.store.baskets():
+        i, names = b["id"], NAMES[b["currency"]]
+        for s in ANY.sample(names, 2):
+            x = {"kind": "buy", "day": a_past_day(), "symbol": s, "quantity": 3, "price": 100}
+            app.ask("POST", f"/baskets/{i}/trades", {**x, "note": "New orders", "add_capital": True})
+        app.ask("POST", f"/baskets/{i}/money", {"kind": "money_in", "day": str(TODAY), "amount": 5000})
+        app.ask("POST", f"/baskets/{i}/assets", {"symbol": names[-1], "name": ""})
+        app.ask("POST", f"/baskets/{i}/assets", {"symbol": "GOLD", "name": "Gold", "script": ""})
+    for n in range(steps):
+        b = ANY.choice(app.store.baskets())
+        i, known = b["id"], [*app.store.assets(b["id"]), "MADEUP"]
+        scan = app.store.last_scan(i) or {"stocks": []}
+        what = [
+            "scan",
+            "scan",
+            "rules",
+            "analyze",
+            "check",
+            "check",
+            "news",
+            "case",
+            "draft",
+            "company",
+            "add",
+            "buy",
+            "strategy",
+            "down",
+        ]
+        match "scan" if n < 2 else ANY.choice(what):
+            case "scan":
+                app.work(f"/baskets/{i}/find/scan")
+            case "analyze":
+                app.work(f"/baskets/{i}/analyze")
+            case "check":
+                app.work(f"/baskets/{i}/assets/{ANY.choice(known)}/check")
+            case "news":
+                app.news(i)
+            case "rules":
+                own = {
+                    "filters": ANY.choice(
+                        [
+                            [],
+                            [{"field": "pe", "min": None, "max": 30}],
+                            [
+                                {"field": "market_cap", "min": 1e9, "max": None},
+                                {"field": "roe", "min": 1, "max": 90.5},
+                            ],
+                            [{"field": "roe", "min": None, "max": None}],
+                            [{"field": "luck", "min": 1, "max": None}],
+                        ]
+                    ),
+                    "sectors": ANY.choice([[], [yahoo.sectors()[0]], ["Shops"]]),
+                    "industries": ANY.choice([[], ["Cars"], [yahoo.industries()[yahoo.sectors()[1]][0]]]),
+                }
+                app.ask(
+                    "POST",
+                    f"/baskets/{i}/find/rules",
+                    ANY.choice([{"from_bio": True}, {"from_bio": False, **own}, {"from_bio": False, **own}]),
+                )
+            case "case":
+                x = {
+                    "sell_below": ANY.choice([None, 1]),
+                    "review": str(TODAY + timedelta(days=20)),
+                    "wrong_if": "x",
+                    "share": 12,
+                }
+                app.ask("POST", f"/baskets/{i}/assets/{ANY.choice(known)}/case", x)
+            case "draft":
+                app.ask("POST", f"/baskets/{i}/strategy/draft", {})
+            case "company":
+                app.ask("GET", f"/baskets/{i}/assets/{ANY.choice(known)}/company")
+            case "add" if scan["stocks"]:
+                app.ask("POST", f"/baskets/{i}/find/add/{ANY.choice(scan['stocks'])['symbol']}")
+            case "buy" if scan["stocks"]:
+                own = [x["own"] for x in scan["stocks"] if x["own"]]
+                x = {
+                    "kind": "buy",
+                    "day": str(TODAY),
+                    "symbol": ANY.choice(own or ["VOD"]),
+                    "quantity": 1,
+                    "price": 50,
+                }
+                app.ask("POST", f"/baskets/{i}/trades", {**x, "add_capital": True})
+            case "strategy":
+                x = {
+                    "text": ANY.choice(["Cheap", "Good"]),
+                    "value": ANY.choice([1, 3]),
+                    "quality": 1,
+                    "growth": ANY.choice([0, 2]),
+                }
+                app.ask(
+                    "POST", f"/baskets/{i}/strategy", {**x, "stocks": ANY.choice([4, 8, 12]), "note": "n"}
+                )
+            case "down":  # Claude is out of reach
+                bio = (
+                    "nothing works"
+                    if ANY.random() < 0.4
+                    else ANY.choice(["Win more orders", "", "Win export – orders"])
+                )
+                app.ask("POST", f"/baskets/{i}", {"name": "Exporters", "bio": bio, "note": "", "markets": []})
+        app.ask("GET", f"/baskets/{i}/find")
+        app.ask("GET", f"/baskets/{i}")
+    app.see()
+
+
+def a_past_day() -> str:
+    return str(TODAY - timedelta(days=ANY.choice([5, 20, 40, 60, 90])))
+
+
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--home", type=Path, default=HOME, help="where the real data is; only a copy is opened")
     a.add_argument("--sessions", type=int, default=15)
+    a.add_argument("--claude", type=int, default=8, help="sessions with Claude")
     a.add_argument("--steps", type=int, default=60, help="of each session")
     a.add_argument("--seed", type=int, default=1)
     a.add_argument("--web", type=Path, default=REPO / "web", help="where the TypeScript is")
     o = a.parse_args()
     ANY.seed(o.seed)
+    made_up.world(ANY, NAMES)
+    yahoo.yfinance, claude.ask, news.due = made_up.fake_yfinance, made_up.ask, lambda *_: True  # type: ignore[attr-defined, assignment]
+    finder.datetime = Exact  # type: ignore[misc]
+    logging.disable()  # what fails here is meant to
     scripts.run, yahoo.everything, watch.httpx.post = run, listed, post  # type: ignore[attr-defined]
     all_done = []
     with tempfile.TemporaryDirectory() as d:
@@ -348,9 +503,17 @@ def main() -> int:
             whole = App(home)
             whole.see()
             all_done += [{"done": app.done}, {"backup": backup(home), "done": whole.done}]
+        for n in range(o.claude):
+            home = Path(d) / f"claude{n}"
+            home.mkdir()
+            app = App(home)
+            with_claude(app, 12)
+            all_done.append({"done": app.done, "closes": True})
         lists = {c: [x | {"in": c} for x in listed(m)] for c, m in markets().items()}
         file = Path(d) / "asked.json"
-        file.write_text(json.dumps({"sessions": all_done, "scripts": world, "lists": lists}, allow_nan=False))
+        said = {"sessions": all_done, "scripts": world, "lists": lists, "companies": made_up.companies}
+        said |= {"screens": made_up.screens, "questions": list(made_up.questions.values())}
+        file.write_text(json.dumps(said, allow_nan=False))
         return subprocess.run(["node", "compare-routes.mjs", str(file)], cwd=o.web).returncode
 
 

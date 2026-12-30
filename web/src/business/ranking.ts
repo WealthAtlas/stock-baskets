@@ -80,7 +80,7 @@ export interface Fits {
   stocks: number;
 }
 
-const placesIn = (b: Fits) => Math.max(0, b.stocks - b.held.size);
+export const placesIn = (b: Fits) => Math.max(0, b.stocks - b.held.size);
 const perSector = (b: Fits) => Math.max(1, Math.ceil(b.stocks / 3));
 
 const number = (f: Figures, name: string) => {
@@ -344,7 +344,7 @@ export function score(
 }
 
 /** New stocks that could be bought: the best of each angle, then the second best of each, and so on. */
-function inTurns(rows: readonly Row[]): Row[] {
+export function inTurns(rows: readonly Row[]): Row[] {
   const fit = rows.filter(r => !r.why_not && !r.own);
   const angles = new Set(fit.flatMap(r => r.angles));
   const lists = [...angles].map(a => fit.filter(r => r.angles.includes(a)));

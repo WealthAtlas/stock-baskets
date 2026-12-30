@@ -3,7 +3,7 @@
  * keeps the last 10, and the last of each of 30 days.
  */
 import { Refused } from '../business/changes';
-import { db, KEPT } from './db';
+import { db, KEPT, OF_JOB } from './db';
 import { call, note } from './logs';
 import { runner } from './net';
 import { now } from './store';
@@ -101,11 +101,12 @@ export async function restore(): Promise<{ at: string }> {
 
 /** All of it or nothing. */
 export const put = ({ tables }: Backup) =>
-  db.transaction('rw', [...KEPT.map(t => db.table(t)), db.notes], async () => {
+  db.transaction('rw', [...[...KEPT, ...OF_JOB].map(t => db.table(t)), db.notes], async () => {
     for (const t of KEPT) {
       await db.table(t).clear();
       await db.table(t).bulkAdd(tables[t] ?? []);
     }
+    for (const t of OF_JOB) await db.table(t).clear(); // it was for what is gone now
     await db.notes.clear();
     await db.notes.put({ name: 'backed_up', value: now() });
   });

@@ -225,13 +225,24 @@ export default function Now({
             : 'Claude on the whole basket'
         }
         action={
-          <Button
-            size="small"
-            disabled={busy || lines.length === 0}
-            onClick={() => post(`/baskets/${b.id}/analyze`, {})}
-          >
-            Analyze
-          </Button>
+          <Stack direction="row">
+            {b.news_unread && (
+              <Button
+                size="small"
+                disabled={busy || b.assets.length === 0}
+                onClick={() => post(`/baskets/${b.id}/news`, {})}
+              >
+                Read the news
+              </Button>
+            )}
+            <Button
+              size="small"
+              disabled={busy || lines.length === 0}
+              onClick={() => post(`/baskets/${b.id}/analyze`, {})}
+            >
+              Analyze
+            </Button>
+          </Stack>
         }
         padded
       >
@@ -251,6 +262,11 @@ export default function Now({
             <Alert severity="warning">
               Claude did not compare the stocks: {b.whole.comparison_error}. Analyze again.
             </Alert>
+          )}
+          {Boolean(b.news_unread?.length) && (
+            <Typography variant="body2">
+              Today&apos;s news was not read yet for {b.news_unread!.map(ticker).join(', ')}.
+            </Typography>
           )}
           <Typography variant="body2" color="text.secondary">
             Analyze checks what you hold and follow with today&apos;s news and prices, in some

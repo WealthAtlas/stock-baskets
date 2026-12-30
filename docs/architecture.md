@@ -33,10 +33,11 @@ Decide which part a change belongs to before writing it.
 | Technical | `src/baskets/technical/` | Database, price scripts, Yahoo's screener, Claude's tools, Claude CLI, web server | Everything |
 | UI | `web/src/` | Pages draw what `api()` answers. They work out no figure | |
 | Business, the copy | `web/src/business/` | The same in TypeScript, file by file, for the app without a server (`no-backend.md`) | Itself (lint) |
-| Technical, the copy | `web/src/local/` | The same without a server: database (Dexie), prices, alerts, backups, and `routes.ts`, which answers what the pages ask. `api.ts` uses it in the `standalone` build | Everything but the pages. Only `net.ts` calls out (lint) |
+| Claude's questions, the copy | `web/src/advisor/` | The same in TypeScript, word for word | Itself, types of `business/` |
+| Technical, the copy | `web/src/local/` | The same without a server: database (Dexie), prices, alerts, backups, scans, news, Yahoo and Claude through the runner, `jobs.ts` for what goes on after a reload, and `routes.ts`, which answers what the pages ask. `api.ts` uses it in the `standalone` build | Everything but the pages. Only `net.ts` calls out (lint) |
 
 Business code gets prices, news and Claude passed in, and never imports `yfinance`, `sqlite3` or `fastapi` (`tests/test_architecture.py`).
-**Until the Python code goes, a change to a figure, a route or a table is made in both.** `ops/compare.py` (figures) and `ops/compare_routes.py` (whole sessions of the app) ask both the same about a copy
+**Until the Python code goes, a change to a figure, a route or a table is made in both.** `ops/compare.py` (figures) and `ops/compare_routes.py` (whole sessions of the app, with made-up answers of Claude) ask both the same about a copy
 of the real database and about random baskets, and fail on any difference. Both are among the checks.
 A route in `server.py` checks the input, calls the code and returns its answer. Only `yahoo.py` knows `yfinance`.
 

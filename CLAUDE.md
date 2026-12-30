@@ -15,7 +15,7 @@ advises, the user buys and sells by hand at their own broker and records it here
 | Claude's questions | `src/baskets/advisor/` | what Claude is asked, one file per question |
 | Technical | `src/baskets/technical/` | database, prices, Yahoo, Claude CLI, web server, logs |
 | UI | `web/src/` | pages draw what the server sends |
-| The version without a server | `web/src/local/`, `web/src/business/` | the same in TypeScript, on port 8772: `docs/no-backend.md`. Until Python goes, change both |
+| The version without a server | `web/src/local/`, `web/src/business/`, `web/src/advisor/` | the same in TypeScript, on port 8772: `docs/no-backend.md`. Until Python goes, change both |
 
 ## Build fast
 

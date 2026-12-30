@@ -285,6 +285,8 @@ def check(groups: list[str], base: str, ci: bool) -> tuple[dict[str, str], int]:
                     "ops/compare_routes.py",
                     "--sessions",
                     "4",
+                    "--claude",
+                    "4",
                 )
         failed = {name: said for name, job in jobs.items() if (said := job.result())}
         tried = 0

@@ -1,6 +1,6 @@
 # Design: Stock Baskets without its own backend
 
-Status: **agreed on 30 December 2026. Steps 1 to 3 are built.** Until step 4 is accepted there are two versions: the Python app on port 8770, which counts, and the new one on 8772 with a copy of the data. When all of it is built, `architecture.md` says how it is and this file goes.
+Status: **agreed on 30 December 2026. Steps 1 to 4 are built, step 4 is not accepted yet.** Until it is there are two versions: the Python app on port 8770, which counts, and the new one on 8772 with a copy of the data. When all of it is built, `architecture.md` says how it is and this file goes.
 
 Stock Baskets stays its own app and repo. It works like Wealth Atlas: the page holds the data and works out the figures, in the browser. The Python server goes.
 What a page can't do is done by `wealth-runner` (it was `claude-launcher`), a small service on the Mac that knows nothing about baskets.
@@ -47,7 +47,7 @@ On port 8771. **Each page has its own list of jobs.** How each works is in its r
 | Job | Does | Stock Baskets | Wealth Atlas |
 |---|---|---|---|
 | `/open` | Opens a terminal with Claude Code on a named task | Yes | Yes |
-| `/yahoo` | Calls Yahoo's chart, summary, screener or search address, with the session token. No other host | Yes | |
+| `/yahoo` | Calls Yahoo's chart, summary, quote, screener or search address, with the session token. No other host | Yes | |
 | `/script` | Runs a price script in its own Node process, network only, 2 minutes at most | Yes | |
 | `/ask` | Runs the Claude CLI with web search as its only tool, and gives JSON back | Yes | |
 | `/backup` | Writes the page's backup to a fixed folder. Keeps the last 10, and the last of each of 30 days | Yes | |
@@ -80,13 +80,16 @@ The Python app stays the one that counts until step 4 is accepted.
 1. **Runner.** Built.
 2. **Figures.** Built: `web/src/business/`, with its tests. `uv run python ops/compare.py` asks the Python code and the new code the same and compares every answer, for a copy of the real
    database and for random baskets; `--random 2000 --seed 7` for more and others. Meant to differ: an amount over a million in a message is written out (Python: 1.5e+06), and uploaded days are only read as 2026-12-29.
-3. **Data and pages.** Built: `web/src/local/`, used by the pages when they are built with `pnpm --dir web build:standalone`. What needs Claude says that it is not there yet.
+3. **Data and pages.** Built: `web/src/local/`, used by the pages when they are built with `pnpm --dir web build:standalone`.
    `uv run python ops/compare_routes.py` uses both versions in the same way and compares every answer: all pages of a copy of the real data, and random sessions with trades, corrections,
    mistakes and failing scripts. Meant to differ: a changed asset keeps its place in a list, and what can't be read is refused in other words.
    - **To bring your data over, also again later:** `uv run python ops/export.py`, then at the new address Settings, "Restore the last one". It replaces what is there.
    - Turn on phone alerts in one of the two only, or each cause comes twice.
-4. **Claude.** `advisor/` to TypeScript. Find, analyze, check, news, drafts. **Accepted when** both have shown the same figures for a week, side by side on two addresses. Then the
-   new one takes over port 8770 and gets its data there from the last backup.
+4. **Claude.** Built: `web/src/advisor/`, and in `web/src/local/` the finder, news, Yahoo and `jobs.ts`, which runs what takes minutes. Every answer that a job got from outside is saved, so a
+   page closed halfway starts the job from the top, with the same answers, and asks only for what is missing. After 6 hours it says to start it again.
+   `ops/compare_routes.py --claude 8` compares it too, on a made-up market with made-up answers (`ops/made_up.py`): every question to Claude and every page after it, with the page closed in the middle.
+   **Accepted when** both have shown the same figures for a week, side by side on two addresses, from the same data: Claude answers differently each time, so run a scan in one and bring the
+   data over. Then the new one takes over port 8770 and gets its data there from the last backup.
 5. **Claude Code and Wealth Atlas.** The relay and tools, the unit price.
 6. **Remove Python:** `src/`, its tests, its service; rewrite `architecture.md`, the README, `ops/check.py` and the crew profile. The old database is kept as a file.
 

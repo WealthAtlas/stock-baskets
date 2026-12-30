@@ -1,0 +1,344 @@
+/** Scans, analyses, checks and news to their end, on a made-up market. Never the network, never Claude. */
+import 'fake-indexeddb/auto';
+import { beforeEach, expect, test, vi } from 'vitest';
+import * as belongs from '../advisor/belongs';
+import * as comparison from '../advisor/comparison';
+import * as holding from '../advisor/holding';
+import * as news from '../advisor/news';
+import * as opinion from '../advisor/opinion';
+import { newCase } from '../business/case';
+import { addDays } from '../business/days';
+import { db } from './db';
+import * as finder from './finder';
+import * as jobs from './jobs';
+import { MARKETS, todayIn } from './markets';
+import { NoAnswer, runner } from './net';
+import * as store from './store';
+
+vi.mock('./net', async original => ({ ...(await original<object>()), runner: vi.fn() }));
+
+const today = todayIn(MARKETS.INR);
+const soon = addDays(today, 40);
+const levels = {
+  buy_at: null as number | null,
+  sell_below: 8,
+  sell_above: null,
+  review: soon,
+  wrong_if: 'It loses orders',
+  levels_why: 'The low of the year',
+};
+const said = { news: [], sources: [], summary: 'Fine', ...levels };
+const stands = { ...said, verdict: 'stands' };
+const fits = { ...said, for_it: [], against_it: [], price_view: 'fair', verdict: 'fits' };
+type Answer = object | ((prompt: string) => object);
+/** Of the basket, by symbol without .NS; 10% for any other. */
+const shares =
+  (of: Record<string, number> = {}) =>
+  (prompt: string) => ({
+    summary: 'All alike',
+    overlaps: [],
+    weaker: [],
+    shares: [...prompt.matchAll(/^\{"symbol":"(.*?)\.NS"/gm)].map(([, s]) => ({
+      symbol: `${s}.NS`,
+      share: of[s] ?? 10,
+      why: 'Good',
+    })),
+  });
+let claude: Record<string, Answer>;
+/** What it was asked: the question and the prompt. */
+let asked: [string, string][];
+const kindOf = new Map(
+  Object.entries({ belongs, comparison, holding, news, opinion }).map(([k, q]) => [
+    q.QUESTION.system,
+    k,
+  ])
+);
+
+/** Prices that rise by the same amount on two days of three. */
+function chart(symbol: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const n = 500;
+  const beat = 2 + (symbol.charCodeAt(0) % 5);
+  let price = 100;
+  const closes = Array.from({ length: n }, (_, i) => (price *= i % beat ? 1.004 : 0.997));
+  const scale = 10 / price;
+  const result = {
+    meta: { exchangeTimezoneName: 'Asia/Kolkata' },
+    timestamp: closes.map((_, i) => now - (n - 1 - i) * 86_400),
+    indicators: { quote: [{ close: closes.map(x => x * scale), volume: closes.map(() => 1e9) }] },
+  };
+  return { chart: { result: [result] } };
+}
+const returns: Record<string, number> = { 'A.NS': 0.3, 'B.NS': 0.2, 'HELD.NS': 0.1 };
+
+let open: boolean;
+const answers: object[] = [];
+/** With no lock of an earlier page. */
+function openPage() {
+  const locks = new Set<string>();
+  vi.stubGlobal('navigator', {
+    locks: {
+      request: async (
+        name: string,
+        options: unknown,
+        work = options as (x: unknown) => unknown
+      ) => {
+        if (work !== options && locks.has(name)) return work(null);
+        locks.add(name);
+        try {
+          return await work({ name });
+        } finally {
+          locks.delete(name);
+        }
+      },
+    },
+  });
+  open = true;
+}
+
+beforeEach(async () => {
+  openPage();
+  vi.stubGlobal('location', { origin: 'http://127.0.0.1:8772' });
+  asked = [];
+  claude = { belongs: { out: [] }, opinion: fits, holding: stands, comparison: shares() };
+  vi.mocked(runner).mockImplementation(async (path, body) => {
+    if (!open) return new Promise(() => undefined);
+    const x = (body ?? {}) as Record<string, string & string[]>;
+    if (path === '/script') return { ok: { prices: { [today]: 10 } } };
+    if (path === '/ask') {
+      const kind = kindOf.get(x.system)!;
+      asked.push([kind, x.prompt]);
+      return { job: String(answers.push({ kind, prompt: x.prompt }) - 1) };
+    }
+    if (path.startsWith('/ask/')) {
+      const { kind, prompt } = answers[Number(path.slice(5))] as { kind: string; prompt: string };
+      const its = claude[kind];
+      const answer =
+        typeof its === 'function' ? await (its as (prompt: string) => object)(prompt) : its;
+      if (answer instanceof Error) return { state: 'failed', error: answer.message };
+      return { state: 'done', searches: 1, answer };
+    }
+    if (x.call === 'chart') return chart(x.symbol);
+    if (x.call === 'quote')
+      return {
+        quoteResponse: {
+          result: x.symbols
+            .filter(s => returns[s])
+            .map(symbol => ({ symbol, longName: symbol, currency: 'INR', trailingPE: 20 })),
+        },
+      };
+    if (x.call === 'summary') {
+      const financialData = {
+        currentPrice: 10,
+        returnOnEquity: returns[x.symbol],
+        operatingMargins: 0.1,
+        revenueGrowth: 0.1,
+      };
+      const defaultKeyStatistics = { priceToBook: 2, enterpriseToEbitda: 10 };
+      const assetProfile = { sector: x.symbol };
+      const result = [{ financialData, defaultKeyStatistics, assetProfile }];
+      return { quoteSummary: { result } };
+    }
+    if (x.call === 'screen') {
+      const quotes = ['A.NS', 'B.NS'].map(symbol => ({ symbol, longName: symbol[0] }));
+      return { finance: { result: [{ total: 2, quotes }] } };
+    }
+    throw new NoAnswer(`Not made up: ${path} ${x.call}`);
+  });
+
+  await db.delete();
+  await db.open();
+  const about = { name: 'Exporters', currency: 'INR', bio: 'Win export orders' };
+  await store.createBasket({ ...about, markets: [], indexes: [] }, today);
+  const stock = { symbol: 'HELD', name: '', kind: 'Stock', script: '' };
+  await store.addAsset(1, stock, today);
+  const buy = { day: today, symbol: 'HELD', quantity: 10, amount: 1234, note: 'New orders' };
+  await store.recordBuy(1, buy, today, true, null);
+  const cash = {
+    day: today,
+    kind: 'money_in' as const,
+    amount: 4321,
+    symbol: '',
+    quantity: 0,
+    note: '',
+  };
+  await store.record(1, cash, today);
+  await store.uploadPrices(1, 'HELD', new Map([[today, 10]]), today);
+  const own = { field: 'pe', min: null, max: 30, why: '' };
+  const angle = { name: 'Your filters', why: '', filters: [own], sectors: [], industries: [] };
+  await finder.saveRules((await store.basket(1))!, angle);
+});
+
+async function ended() {
+  await vi.waitFor(async () => expect((await jobs.show(1)).running).toBe(false), {
+    timeout: 4000,
+    interval: 5,
+  });
+  await new Promise(resolve => setTimeout(resolve, 5)); // its lock
+  return (await jobs.show(1)).error;
+}
+async function go(...what: [Parameters<typeof jobs.start>[1], string?]) {
+  asked = [];
+  await jobs.start(1, ...what);
+  return ended();
+}
+const caseOf = async (symbol: string) => (await store.cases(1)).get(symbol)!;
+const inBasket = async () => [...(await store.assets(1)).keys()].sort();
+const setByUser = async () => {
+  const mine = newCase(today, { ...(await caseOf('HELD')), sell_below: 5, by: 'you' });
+  await store.saveCases(1, new Map([['HELD', mine]]));
+};
+
+test('a scan sets a case for each and follows its picks, and a later one takes out what it no longer picks', async () => {
+  claude.opinion = (prompt: string) =>
+    prompt.startsWith('A.NS')
+      ? { ...fits, verdict: 'skip', summary: 'Fraud' }
+      : { ...fits, buy_at: 9, sell_below: 9.5 };
+  claude.comparison = shares({ B: 12 });
+  expect(await go('scan')).toBe('');
+  expect(await inBasket()).toEqual(['B', 'HELD']);
+  const b = await caseOf('B');
+  expect(b).toMatchObject({
+    verdict: 'fits',
+    share: 12,
+    buy_at: 9,
+    sell_below: null,
+    review: soon,
+  });
+  expect([b.found, b.left_out[0]]).toEqual([true, expect.stringContaining('9.5 was not under 9')]);
+  const scan = (await finder.lastScan(1))!;
+  expect(scan.stocks.find(x => x.symbol === 'A.NS')!.why_not).toBe('Claude: Fraud');
+  expect(scan.volatility).toEqual({ now: expect.any(Number), after: expect.any(Number) });
+  // names, scores and the user's own reason reach Claude, and no amount does
+  expect(asked.some(([kind, p]) => kind === 'holding' && p.includes('New orders'))).toBe(true);
+  for (const [, p] of asked)
+    expect(p).not.toMatch(/1234|4321|"quantity"|"cash"|"amount"|share_now/);
+
+  claude.opinion = fits;
+  claude.comparison = shares({ B: 0 });
+  await go('scan');
+  expect(await inBasket()).toEqual(['A', 'HELD']);
+});
+
+test('closed halfway, a scan goes on and asks nothing twice', async () => {
+  for (const closing of ['belongs', 'opinion', 'comparison']) {
+    const inTime = claude[closing];
+    claude[closing] = (prompt: string) => {
+      open = false; // this answer still comes, and then nothing
+      return typeof inTime === 'function' ? (inTime as (p: string) => object)(prompt) : inTime;
+    };
+    asked = [];
+    await jobs.start(1, 'scan');
+    await vi.waitFor(() => expect(open).toBe(false));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect((await jobs.show(1)).running, closing).toBe(true);
+    // another page
+    claude[closing] = inTime;
+    openPage();
+    await jobs.goOn();
+    expect(await ended(), closing).toBe('');
+    const prompts = asked.map(([, p]) => p);
+    expect(new Set(prompts).size, closing).toBe(prompts.length);
+  }
+  expect(await inBasket()).toEqual(['A', 'B', 'HELD']);
+  expect(await db.answers.count()).toBe(0);
+});
+
+test('a job that is saved is not done again, and one of long ago is not taken up', async () => {
+  await go('scan');
+  const scans = await db.scans.count();
+  await db.jobs.update(1, { running: true });
+  await jobs.goOn();
+  expect([await ended(), await db.scans.count()]).toEqual(['', scans]);
+  await db.jobs.update(1, { running: true, saved: false, began: Date.now() - 86_400_000 });
+  await jobs.goOn();
+  expect(await ended()).toContain('Start it again');
+  expect(await db.scans.count()).toBe(scans);
+});
+
+test("the user's own prices win, also those set while Claude works", async () => {
+  for (const what of ['scan', 'analysis', 'check', 'news'] as const) {
+    await store.saveCases(1, new Map([['HELD', newCase(today, { sell_below: 7 })]]));
+    let first = true;
+    const meanwhile = (verdict: string) => async () => {
+      if (first) await setByUser();
+      first = false;
+      return { ...stands, verdict };
+    };
+    claude.holding = meanwhile('stands');
+    claude.news = meanwhile('broken');
+    expect(await go(what, 'HELD'), what).toBe('');
+    expect(await caseOf('HELD'), what).toMatchObject({ sell_below: 5, by: 'you' });
+  }
+});
+
+test('Claude out of reach changes nothing', async () => {
+  await go('scan');
+  await go('analysis');
+  const all = async () => [
+    await inBasket(),
+    [...(await store.cases(1))],
+    await finder.onTheWhole(1),
+  ];
+  const before = await all();
+  const limit = new Error('limit reached');
+  claude = { belongs: limit, opinion: limit, holding: limit, comparison: limit };
+  for (const what of ['scan', 'analysis'] as const) {
+    expect(await go(what)).toContain('limit reached');
+    expect(await all()).toEqual(before);
+  }
+  // checked, and not compared: what was said of the whole stays
+  claude = { ...claude, holding: { ...stands, summary: 'New' }, opinion: fits };
+  expect(await go('analysis')).toContain('not compared. limit reached');
+  expect((await caseOf('HELD')).summary).toBe('New');
+  expect(await finder.onTheWhole(1)).toEqual(before[2]);
+});
+
+test('Yahoo out of reach is no result', async () => {
+  const usual = vi.mocked(runner).getMockImplementation()!;
+  vi.mocked(runner).mockImplementation(async (path, body) => {
+    if ((body as { call?: string })?.call === 'quote')
+      throw new NoAnswer('Yahoo answered 429', 502);
+    return usual(path, body);
+  });
+  expect(await go('scan')).toContain('Yahoo gave data for only 0 of 3 companies');
+  expect(await db.scans.count()).toBe(0);
+});
+
+test('news changes the verdict and never the prices', async () => {
+  await store.saveCases(1, new Map([['HELD', newCase(today, { sell_below: 7, share: 9 })]]));
+  claude.news = { news: ['Lost it'], sources: ['https://a.b'], verdict: 'broken', summary: 'Gone' };
+  expect(await go('news')).toBe('');
+  expect(await caseOf('HELD')).toMatchObject({ verdict: 'broken', sell_below: 7, share: 9 });
+  expect((await store.alerts(1)).map(a => [a.symbol, a.verdict])).toContainEqual(['HELD', 'sell']);
+  claude.news = new Error('limit reached');
+  expect(await go('news')).toContain('HELD could not be read. limit reached');
+  expect((await store.news(1)).get('HELD')).toMatchObject({ error: 'limit reached' });
+});
+
+test('the same company under two names, and an equal part for each search', () => {
+  const same = [
+    ['Apple Inc.', 'Apple'],
+    ['ASML Holding N.V.', 'ASML HOLDING NV'],
+    ['Alphabet Inc. Class A', 'The Alphabet Inc'],
+  ];
+  for (const [a, b] of same) expect(finder.plain(a)).toBe(finder.plain(b));
+  expect(finder.plain('Public Company')).toBe('public company');
+  expect(finder.shareOut([['a', 'b', 'c', 'd'], ['b', 'x'], []], 5)).toEqual([...'abcxd']);
+  expect(
+    finder.shareOut(
+      [
+        ['a', 'b', 'c'],
+        ['x', 'y', 'z'],
+      ],
+      3
+    )
+  ).toEqual(['a', 'x', 'b']);
+});
+
+test('the searches keep the mark that the Python app gave them', async () => {
+  const held = ['Shell plc (SHEL)', 'Tesco (TSCO)'];
+  expect(await finder.mark('Win “export” – orders', 'Cheap', ['GBP', 'USD'], held)).toBe(
+    '20a6568311458868'
+  );
+});

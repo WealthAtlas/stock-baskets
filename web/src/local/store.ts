@@ -15,10 +15,12 @@ import {
   db,
   KEPT,
   OF_BASKET,
+  OF_JOB,
   type AssetRow,
   type EventRow,
   type Index,
   type NewsRow,
+  type Saved,
   type SavedPrice,
 } from './db';
 import { indexScript, MARKETS } from './markets';
@@ -55,12 +57,16 @@ export interface Source {
 export const now = () => new Date().toISOString();
 
 /** All of `change` is saved, or nothing when anything in it throws. `changed`: something that the next backup has to have. */
-function write<T>(change: () => Promise<T>, changed = true): Promise<T> {
-  return db.transaction('rw', [...KEPT.map(t => db.table(t)), db.notes], async () => {
-    const out = await change();
-    if (changed) await db.notes.put({ name: 'changed', value: now() });
-    return out;
-  });
+export function write<T>(change: () => Promise<T>, changed = true): Promise<T> {
+  return db.transaction(
+    'rw',
+    [...[...KEPT, ...OF_JOB].map(t => db.table(t)), db.notes],
+    async () => {
+      const out = await change();
+      if (changed) await db.notes.put({ name: 'changed', value: now() });
+      return out;
+    }
+  );
 }
 
 // --- baskets
@@ -120,7 +126,8 @@ export const changeBasket = (
 /** With everything in it. */
 export const deleteBasket = (id: number) =>
   write(async () => {
-    for (const table of OF_BASKET) await db.table(table).where('basket_id').equals(id).delete();
+    for (const table of [...OF_BASKET, ...OF_JOB])
+      await db.table(table).where('basket_id').equals(id).delete();
     await db.baskets.delete(id);
   });
 
@@ -155,6 +162,9 @@ export const saveStrategy = (
 
 /** What a scan looks for and the user's limits, as saved. */
 export const rules = async (basketId: number) => (await db.rules.get(basketId))?.rules ?? {};
+
+export const saveRules = (basketId: number, rules: object) =>
+  write(() => db.rules.put({ basket_id: basketId, rules: { ...rules } }));
 
 // --- cases
 
@@ -560,6 +570,20 @@ export async function news(
   return out;
 }
 
+/** Another look on the same day takes the place of the one before, and is counted. */
+export const saveNews = (
+  basketId: number,
+  symbol: string,
+  day: Day,
+  answer: NewsRow['answer'],
+  error: string
+) =>
+  write(async () => {
+    const old = await db.news.get([basketId, symbol, day]);
+    const tries = (old?.tries ?? 0) + 1;
+    await db.news.put({ basket_id: basketId, symbol, day, answer, error, tries });
+  });
+
 // --- settings, scans
 
 export const setting = async (name: string) => (await db.settings.get(name))?.value ?? null;
@@ -570,3 +594,8 @@ export const lastScan = async (basketId: number) =>
   (await db.scans.where('basket_id').equals(basketId).sortBy('id')).at(-1)?.scan ?? null;
 export const lastAnalysis = async (basketId: number) =>
   (await db.analyses.where('basket_id').equals(basketId).sortBy('id')).at(-1)?.analysis ?? null;
+/** Of the scan or the analysis: its id. */
+export const saveScan = (basketId: number, scan: Saved) =>
+  write(() => db.scans.add({ basket_id: basketId, scan }));
+export const saveAnalysis = (basketId: number, analysis: Saved) =>
+  write(() => db.analyses.add({ basket_id: basketId, analysis }));

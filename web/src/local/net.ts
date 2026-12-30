@@ -3,7 +3,15 @@
 const RUNNER = 'http://127.0.0.1:8771';
 
 /** The runner, or who it asked, said no or can't be reached. The text is for the user. */
-export class NoAnswer extends Error {}
+export class NoAnswer extends Error {
+  /** `status`: what the runner answered; none when it was not reached. */
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+  }
+}
 
 export async function runner<T>(path: string, body?: object): Promise<T> {
   let r: Response;
@@ -22,7 +30,7 @@ export async function runner<T>(path: string, body?: object): Promise<T> {
     );
   }
   const answer = (await r.json()) as T & { error?: string };
-  if (!r.ok) throw new NoAnswer(answer.error ?? `The runner answered ${r.status}`);
+  if (!r.ok) throw new NoAnswer(answer.error ?? `The runner answered ${r.status}`, r.status);
   return answer;
 }
 
