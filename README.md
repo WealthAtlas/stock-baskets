@@ -5,7 +5,7 @@ growth against an index and what each stock contributed. For each basket Claude 
 
 ## Set up
 
-The app is at <https://wealthatlas.github.io/baskets/>. On the Mac it needs `pnpm`, Node 25 or later, and [wealth-runner](https://github.com/WealthAtlas/wealth-runner) cloned beside this repo:
+The app is at <https://wealthatlas.github.io/stock-baskets/>. On the Mac it needs `pnpm`, Node 25 or later, and [wealth-runner](https://github.com/WealthAtlas/wealth-runner) cloned beside this repo:
 
 ```sh
 pnpm --dir mcp install                             # for Claude Code

@@ -83,7 +83,7 @@ subject: a second one gets its own file and a row here.
 ## Stack
 
 React, TypeScript, MUI, MUI X Charts and Dexie with `pnpm`; Node 25+ for the tools and the checks. A push to `main` that changes `web/` or `configs/` is checked, built
-and published by `.github/workflows/deploy.yml` to the public repo `WealthAtlas/baskets`, which is `https://wealthatlas.github.io/baskets/`. Never edit that repo by hand.
+and published by `.github/workflows/deploy.yml` to this repo's GitHub Pages, `https://wealthatlas.github.io/stock-baskets/`.
 
 ```sh
 node ops/check.mjs                  # every check, side by side, only for what changed. Runs by itself when Claude finishes
@@ -96,8 +96,8 @@ pnpm --dir web build                # only to try a build: the published one is 
 
 ## The data
 
-- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/baskets/`; under any other, and on any other device, the page is empty. Wealth Atlas is at the same origin, so
-  names in `localStorage`, IndexedDB and `navigator.locks` must not be the same as there, and clearing the data of the site clears both apps. Its service worker leaves `/baskets` alone (its `vite.config.ts`).
+- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/stock-baskets/`; under any other, and on any other device, the page is empty. Wealth Atlas is at the same origin, so
+  names in `localStorage`, IndexedDB and `navigator.locks` must not be the same as there, and clearing the data of the site clears both apps.
 - **A backup is written to the Mac** (`~/Library/Application Support/wealth-runner/backups/stock-baskets/`) within a minute of each change, and once a day for the prices. The runner keeps the last
   10, and the last of each of 30 days. An empty database is never written, and offers the last backup. A restore writes what was there first.
 - **A new version of the tables** is a version in `local/db.ts` with its upgrade, and `VERSION` in `local/backup.ts` with a way to read an older backup.

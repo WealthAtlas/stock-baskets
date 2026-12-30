@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-// Published at https://wealthatlas.github.io/baskets/: .github/workflows/deploy.yml builds with that base.
+// Published at https://wealthatlas.github.io/stock-baskets/: .github/workflows/deploy.yml builds with that base.
 export default defineConfig({
   base: '/',
   plugins: [react()],

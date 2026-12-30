@@ -17,7 +17,7 @@ advises, the user buys and sells by hand at their own broker and records it here
 | UI | `web/src/`, `pages/` | pages draw what the routes answer |
 | Claude's tools | `mcp/` | the way from Claude Code to the open page |
 
-There is no server. The data is in the user's browser at `https://wealthatlas.github.io/baskets/`; what a page can't do is done by `../wealth-runner`.
+There is no server. The data is in the user's browser at `https://wealthatlas.github.io/stock-baskets/`; what a page can't do is done by `../wealth-runner`.
 
 ## Build fast
 

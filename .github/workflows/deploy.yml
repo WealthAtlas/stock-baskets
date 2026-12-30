@@ -1,4 +1,4 @@
-name: Build and deploy to wealthatlas.github.io/baskets
+name: Build and deploy to wealthatlas.github.io/stock-baskets
 
 on:
   push:
@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: pages
@@ -16,6 +18,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
     defaults:
       run:
         working-directory: web
@@ -33,12 +38,9 @@ jobs:
       - run: pnpm run quality
       - run: pnpm test:run
       # 404.html: GitHub answers with it for an address that only the app knows
-      - run: pnpm exec vite build --base=/baskets/ && cp dist/index.html dist/404.html && touch dist/.nojekyll
-      - uses: peaceiris/actions-gh-pages@373f7f263a76c20808c831209c920827a82a2847 # v3
+      - run: pnpm exec vite build --base=/stock-baskets/ && cp dist/index.html dist/404.html
+      - uses: actions/upload-pages-artifact@v3
         with:
-          external_repository: WealthAtlas/baskets
-          publish_branch: main
-          publish_dir: web/dist
-          deploy_key: ${{ secrets.BASKETS_DEPLOY_KEY }}
-          user_name: github-actions[bot]
-          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          path: web/dist
+      - id: pages
+        uses: actions/deploy-pages@v4
