@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { createServer } from 'vite';
+import { count as numbers, differs, plain } from './differs.mjs';
 
 const vite = await createServer({
   server: { middlewareMode: true, hmr: false, ws: false },
@@ -17,16 +18,6 @@ const [alerts, cases, changes, overview, plan, ranking, today, upload] = await P
 
 const map = x => new Map(Object.entries(x));
 const closes = x => new Map(Object.entries(x).map(([s, prices]) => [s, map(prices)]));
-/** As JSON would give it: Python wrote its answer so. */
-const plain = x =>
-  x instanceof Map
-    ? Object.fromEntries([...x].map(([k, v]) => [k, plain(v)]))
-    : Array.isArray(x)
-      ? x.map(plain)
-      : x && typeof x === 'object'
-        ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)]))
-        : (x ?? null);
-
 const ofBasket = f => g => f(g.events, closes(g.closes), g.today);
 
 function scan(g) {
@@ -103,27 +94,6 @@ const ASK = {
   scan,
 };
 
-let numbers = 0;
-/** Where two answers differ, or null. A rounding rest is no difference: of 250,000 less 250,000 it is about 0.00000001. */
-function differs(a, b, at = '') {
-  if (typeof a === 'number' && typeof b === 'number') {
-    numbers++;
-    return Math.abs(a - b) <= Math.max(1e-7, 1e-9 * Math.abs(a))
-      ? null
-      : `${at}: Python ${a}, TypeScript ${b}`;
-  }
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
-    if (Array.isArray(a) !== Array.isArray(b)) return `${at}: not the same kind`;
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (!(k in a) || !(k in b)) return `${at}.${k}: only in ${k in a ? 'Python' : 'TypeScript'}`;
-      const found = differs(a[k], b[k], `${at}.${k}`);
-      if (found) return found;
-    }
-    return null;
-  }
-  return a === b ? null : `${at}: Python ${JSON.stringify(a)}, TypeScript ${JSON.stringify(b)}`;
-}
-
 const asked = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const count = {};
 const wrong = [];
@@ -150,6 +120,6 @@ await vite.close();
 const say = x => process.stdout.write(`${x}\n`);
 for (const [name, x] of Object.entries(count))
   say(`${name.padEnd(14)} ${x.asked} asked, ${x.refused} refused, ${x.wrong} different`);
-say(`${asked.length} questions, ${numbers} numbers compared, ${wrong.length} different`);
+say(`${asked.length} questions, ${numbers()} numbers compared, ${wrong.length} different`);
 wrong.slice(0, 20).forEach(say);
 process.exitCode = wrong.length ? 1 : 0;

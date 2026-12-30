@@ -416,15 +416,30 @@ export interface Settings {
   effort: string;
 }
 
-export interface SettingsPage {
+/** Of the page's own database, on the disk of this Mac. */
+export interface BackupState {
+  /** there is no basket in this browser */
+  empty: boolean;
+  /** when the user last changed something */
+  changed: string | null;
+  backed_up: string | null;
+  /** why the last try failed, or '' */
+  error: string;
+}
+
+export interface ServerSettings {
   settings: Settings;
   models: string[];
   /** the folder with the data */
   home: string;
   last_copy: string | null;
+}
+
+/** `backup`: of the page that works without the server. */
+export type SettingsPage = {
   /** where the messages to the phone go; '' when they are off */
   topic: string;
-}
+} & ((ServerSettings & { backup?: undefined }) | { backup: BackupState });
 
 export interface AlertRow {
   id: number;
@@ -458,8 +473,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Built to work without the Python server: the page answers itself, from its own database (docs/no-backend.md). */
+export const LOCAL = import.meta.env.MODE === 'standalone';
+
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const verb = method ?? (body === undefined ? 'GET' : 'POST');
+  if (LOCAL) {
+    const { answer } = await import('./local/routes');
+    void sendProblems();
+    return answer<T>(verb, path, body);
+  }
   const r = await fetch(`/api${path}`, {
     method: verb,
     headers: { 'Content-Type': 'application/json', 'X-Baskets': '1' },

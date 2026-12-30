@@ -20,6 +20,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: { allow: ['..'] }, // the price scripts in configs/
     // BASKETS_URL: an app with a copy of the data, to develop against
     proxy: {
       '/api': { target: process.env.BASKETS_URL ?? 'http://127.0.0.1:8770', changeOrigin: false },

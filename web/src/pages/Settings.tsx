@@ -1,11 +1,12 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
-import { day, usePoll, usePost, type SettingsPage } from '../api';
+import { BackupSection } from '../Backup';
+import { day, usePoll, usePost, type ServerSettings, type SettingsPage } from '../api';
 import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-function Form({ p }: { p: SettingsPage }) {
+function Form({ p }: { p: ServerSettings }) {
   const [x, setX] = useState(p.settings);
   /** what the last button did */
   const [done, setDone] = useState('');
@@ -95,8 +96,8 @@ function Form({ p }: { p: SettingsPage }) {
   );
 }
 
-/** Alerts by the ntfy app. The name of the topic is all that keeps others from reading them. */
-function Phone({ topic, again }: { topic: string; again: () => void }) {
+/** Alerts by the ntfy app; `open`: only while the page is. The name of the topic is all that keeps others from reading them. */
+function Phone({ topic, open, again }: { topic: string; open: boolean; again: () => void }) {
   const turn = usePost();
   const test = usePost();
   const [sent, setSent] = useState(false);
@@ -108,9 +109,10 @@ function Phone({ topic, again }: { topic: string; again: () => void }) {
     <Section title="Alerts on your phone" padded>
       <Stack spacing={2} sx={{ maxWidth: 720 }}>
         <Typography variant="body2" color="text.secondary">
-          The app looks at your baskets every 30 minutes while their markets are open. What is new
-          under To do is sent through ntfy.sh, a free public service: the names of the basket and
-          the stock, what to do and why, never amounts. Anyone who knows the topic can read it.
+          {open ? 'While this page is open, the app' : 'The app'} looks at your baskets every 30
+          minutes while their markets are open. What is new under To do is sent through ntfy.sh, a
+          free public service: the names of the basket and the stock, what to do and why, never
+          amounts. Anyone who knows the topic can read it.
         </Typography>
         {topic ? (
           <>
@@ -160,8 +162,8 @@ export default function Settings() {
       <Loaded data={data} error={error}>
         {p => (
           <>
-            <Phone topic={p.topic} again={reload} />
-            <Form p={p} />
+            <Phone topic={p.topic} open={Boolean(p.backup)} again={reload} />
+            {p.backup ? <BackupSection state={p.backup} again={reload} /> : <Form p={p} />}
           </>
         )}
       </Loaded>

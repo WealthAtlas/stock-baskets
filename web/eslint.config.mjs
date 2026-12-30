@@ -8,7 +8,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**'] },
+  { ignores: ['dist/**', 'dist-standalone/**', 'node_modules/**'] },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -78,7 +78,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/api.ts', 'src/log.ts'],
+    ignores: ['src/api.ts', 'src/log.ts', 'src/local/net.ts'],
     rules: {
       'no-restricted-globals': [
         'error',

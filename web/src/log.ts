@@ -20,6 +20,12 @@ export async function sendProblems() {
   sending = true;
   const rows = waiting;
   try {
+    if (import.meta.env.MODE === 'standalone') {
+      const { answer } = await import('./local/routes');
+      await answer('POST', '/logs', rows);
+      waiting = waiting.filter(x => !rows.includes(x));
+      return;
+    }
     const r = await fetch('/api/logs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Baskets': '1' },

@@ -279,6 +279,13 @@ def check(groups: list[str], base: str, ci: bool) -> tuple[dict[str, str], int]:
                     "--random",
                     "100",
                 )
+                start(
+                    f"{groups[0]}: answers the same in both",
+                    sys.executable,
+                    "ops/compare_routes.py",
+                    "--sessions",
+                    "4",
+                )
         failed = {name: said for name, job in jobs.items() if (said := job.result())}
         tried = 0
         if "python" in groups and "python: tests" not in failed:

@@ -1,6 +1,6 @@
 # Design: Stock Baskets without its own backend
 
-Status: **agreed on 30 December 2026. Steps 1 and 2 are built.** The old server serves the pages until step 4, because it has the port. When all of it is built, `architecture.md` says how it is and this file goes.
+Status: **agreed on 30 December 2026. Steps 1 to 3 are built.** Until step 4 is accepted there are two versions: the Python app on port 8770, which counts, and the new one on 8772 with a copy of the data. When all of it is built, `architecture.md` says how it is and this file goes.
 
 Stock Baskets stays its own app and repo. It works like Wealth Atlas: the page holds the data and works out the figures, in the browser. The Python server goes.
 What a page can't do is done by `wealth-runner` (it was `claude-launcher`), a small service on the Mac that knows nothing about baskets.
@@ -52,7 +52,7 @@ On port 8771. **Each page has its own list of jobs.** How each works is in its r
 | `/ask` | Runs the Claude CLI with web search as its only tool, and gives JSON back | Yes | |
 | `/backup` | Writes the page's backup to a fixed folder. Keeps the last 10, and the last of each of 30 days | Yes | |
 | `/unit-price` | Keeps the last unit price of each basket | Writes | Reads |
-| The pages | Serves `web/dist` at `http://127.0.0.1:8770`, the address of today | | |
+| The pages | Serves `web/dist-standalone` at `http://127.0.0.1:8772`, and at 8770, the address of today, from step 4 | | |
 
 - **Why Wealth Atlas gets so little:** it runs the user's scripts in its page, so whatever it may ask, a bad script may too. Stock Baskets runs none in its page:
   its price scripts run in the runner. That is also why its questions to Claude can stay in this repo and be sent whole.
@@ -63,7 +63,7 @@ On port 8771. **Each page has its own list of jobs.** How each works is in its r
 
 ## The data is safe when
 
-- **A backup is written** to disk after a change, at most once an hour, and before each new version of the tables. This matters more than today: Chrome's storage is then the only other copy.
+- **A backup is written** to disk within a minute of each change, once a day for the prices, and before each new version of the tables. This matters more than today: Chrome's storage is then the only other copy.
 - `navigator.storage.persist()` asks Chrome not to clear it.
 - **An empty database offers the last backup**, so a cleared browser is one click and not a loss.
 - **The address stays `127.0.0.1:8770`.** A browser keeps data by address: under `localhost` or another port the page would be empty.
@@ -77,10 +77,14 @@ hears no amounts, no orders. The traps in `data-sources.md` move with their test
 
 The Python app stays the one that counts until step 4 is accepted.
 
-1. **Runner.** Built. Serving the pages comes with step 4.
+1. **Runner.** Built.
 2. **Figures.** Built: `web/src/business/`, with its tests. `uv run python ops/compare.py` asks the Python code and the new code the same and compares every answer, for a copy of the real
    database and for random baskets; `--random 2000 --seed 7` for more and others. Meant to differ: an amount over a million in a message is written out (Python: 1.5e+06), and uploaded days are only read as 2026-12-29.
-3. **Data and pages.** Database, backup, import from the old one, price refresh, recording trades, what to do now, alerts in the page.
+3. **Data and pages.** Built: `web/src/local/`, used by the pages when they are built with `pnpm --dir web build:standalone`. What needs Claude says that it is not there yet.
+   `uv run python ops/compare_routes.py` uses both versions in the same way and compares every answer: all pages of a copy of the real data, and random sessions with trades, corrections,
+   mistakes and failing scripts. Meant to differ: a changed asset keeps its place in a list, and what can't be read is refused in other words.
+   - **To bring your data over, also again later:** `uv run python ops/export.py`, then at the new address Settings, "Restore the last one". It replaces what is there.
+   - Turn on phone alerts in one of the two only, or each cause comes twice.
 4. **Claude.** `advisor/` to TypeScript. Find, analyze, check, news, drafts. **Accepted when** both have shown the same figures for a week, side by side on two addresses. Then the
    new one takes over port 8770 and gets its data there from the last backup.
 5. **Claude Code and Wealth Atlas.** The relay and tools, the unit price.
