@@ -18,7 +18,6 @@ export const MOST = 250;
 const AT_ONCE = 6;
 /** Symbols in one question for quotes. */
 const TOGETHER = 100;
-const DAY = 86_400;
 
 /** name -> Yahoo's own field, and what it means */
 export const FIELDS: Record<string, readonly [field: string, about: string]> = {
@@ -130,12 +129,10 @@ interface Chart {
 
 /** Daily, up to now. */
 async function chart(symbol: string, days: number): Promise<Chart> {
-  const to = Math.floor(Date.now() / 1000);
   const said = await yahoo<{ chart: { result: Chart[] } }>({
     call: 'chart',
     symbol,
-    from: to - days * DAY,
-    to,
+    days,
   });
   return said.chart.result[0];
 }
@@ -266,7 +263,7 @@ export const figures = (symbol: string) =>
     `figures of ${symbol}`,
     async () => {
       const [summary, quotes] = await Promise.all([
-        yahoo<{ quoteSummary: { result: Info[] } }>({ call: 'summary', symbol }),
+        yahoo<{ quoteSummary: { result: Info[] } }>({ call: 'summary', symbol }, true),
         yahoo<{ quoteResponse: { result: Quote[] } }>({
           call: 'quote',
           symbols: [symbol],

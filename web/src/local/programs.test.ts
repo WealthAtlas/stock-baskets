@@ -119,6 +119,7 @@ test('an answer comes with its searches, and a Claude that fails says why', () =
 
 interface Call {
   url: string;
+  cache?: { key: string; refresh: boolean };
   headers: Record<string, string>;
 }
 const calls: Call[] = [];
@@ -140,9 +141,10 @@ beforeEach(() => void calls.splice(0));
 
 test('prices need no session, figures share one, and one that ran out is made again once', async () => {
   fakeYahoo();
-  await yahoo({ call: 'chart', symbol: 'M&M.NS', from: 1, to: 2 });
+  vi.spyOn(Date, 'now').mockReturnValueOnce(86_402_000);
+  await yahoo({ call: 'chart', symbol: 'M&M.NS', days: 1 });
   expect(calls.map(x => x.url)).toEqual([
-    'https://query1.finance.yahoo.com/v8/finance/chart/M%26M.NS?period1=1&period2=2&interval=1d&events=div%2Csplit',
+    'https://query1.finance.yahoo.com/v8/finance/chart/M%26M.NS?period1=2&period2=86402&interval=1d&events=div%2Csplit',
   ]);
   await Promise.all(['AAPL', 'VOD.L'].map(symbol => yahoo({ call: 'summary', symbol })));
   expect(calls.filter(x => x.url.includes('getcrumb'))).toHaveLength(1);
@@ -155,9 +157,47 @@ test('prices need no session, figures share one, and one that ran out is made ag
 });
 
 test('a symbol that Yahoo does not know, and a refusal, are told apart', async () => {
-  const x = { call: 'chart', symbol: 'X', from: 1, to: 2 } as const;
+  const x = { call: 'chart', symbol: 'X', days: 1 } as const;
   fakeYahoo(0, 404);
   await expect(yahoo(x)).rejects.toMatchObject({ status: 404 });
   fakeYahoo(0, 429);
   await expect(yahoo(x)).rejects.toThrow('answered 429');
+});
+
+test('what is kept has a name of its own for each question, the same in another session', async () => {
+  const query = (gt: number) => ({ operator: 'gt', operands: ['pe', gt] });
+  const questions = [
+    { call: 'chart', symbol: 'A', days: 7 },
+    { call: 'chart', symbol: 'A', days: 365 },
+    { call: 'chart', symbol: 'B', days: 7 },
+    { call: 'summary', symbol: 'A' },
+    { call: 'screen', query: query(1), offset: 0, size: 250 },
+    { call: 'screen', query: query(2), offset: 0, size: 250 },
+    { call: 'screen', query: query(1), offset: 250, size: 250 },
+  ] as const;
+  const keys = async () => {
+    calls.splice(0);
+    for (const x of questions) await yahoo(x);
+    return calls.flatMap(x => x.cache?.key ?? []);
+  };
+  fakeYahoo();
+  const first = await keys();
+  expect(new Set(first).size).toBe(questions.length);
+  fakeYahoo(1); // a new session
+  expect(new Set(await keys())).toEqual(new Set(first));
+  calls.splice(0);
+  await yahoo({ call: 'quote', symbols: ['A'] });
+  expect(calls[0].cache).toBeUndefined();
+});
+
+test('an answer that is no JSON is asked for again, past what is kept', async () => {
+  vi.mocked(runner).mockImplementation(async (_, body) => {
+    const x = body as Call;
+    return {
+      status: 200,
+      headers: [],
+      text: x.cache?.refresh ? '{"fine":true}' : '<html>',
+    } as never;
+  });
+  expect(await yahoo({ call: 'chart', symbol: 'A', days: 7 })).toEqual({ fine: true });
 });

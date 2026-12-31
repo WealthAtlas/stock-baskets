@@ -24,6 +24,7 @@ through the runner, and on 30 December 2026 it read the same 896 figures of 36 s
 ## Watch out for
 
 - **Yahoo is not an official API** and can change without notice. Prices depend on it only through a template that the user can replace; the rest is in `web/src/local/yahoo.ts`. Its P/E address refuses a plain request (401): the runner gets the session that it wants.
+- **The runner keeps Yahoo's answers for an hour** (`yahooCalls.ts`): figures, the screener, and the prices that a scan reads. Never quotes, the figures of one stock that Claude Code asks for, or a price script's calls.
 - **Yahoo's closes are divided by every later split**, but not by dividends. Confirmed on 29 December 2026: NVDA's 10-for-1 (10 June 2024) and RELIANCE's 2-for-1 (28 October 2024).
   The template multiplies them back, so it must ask up to today to see every split.
 - **Accounts in another currency than the price** (Shell, some Indian IT): Yahoo divides one by the other without converting, so price to book, EV to EBITDA and cash yield are left out for them.
