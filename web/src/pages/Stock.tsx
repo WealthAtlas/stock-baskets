@@ -19,7 +19,7 @@ import { Lines, MoneyLines } from '../Chart';
 import { Empty, Loaded, PageHead, Section, signColor, Stat, StatRow, type Figure } from '../ui';
 import { CaseDialog } from './CaseDialog';
 import { Changelog } from './Changelog';
-import { Check, Working } from './Check';
+import { Check, useJob, Working } from './Check';
 import { CompanySection } from './Company';
 import { Level } from './Now';
 import { PricesDialog, StockDialog, TradeDialog } from './dialogs';
@@ -27,6 +27,7 @@ import { PricesDialog, StockDialog, TradeDialog } from './dialogs';
 function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => void }) {
   const [open, setOpen] = useState<'buy' | 'sell' | 'edit' | 'prices' | 'case' | null>(null);
   const check = usePost();
+  const job = useJob(b.id, reload);
   const chart = usePoll<StockDay[]>(
     `/baskets/${b.id}/assets/${encodeURIComponent(symbol)}/chart`,
     60_000
@@ -121,7 +122,7 @@ function Page({ b, symbol, reload }: { b: Basket; symbol: string; reload: () => 
             : [price, { label: 'Status', value: did ? 'Sold' : 'Not bought yet' }, ...gain]
         }
       />
-      <Working id={b.id} onDone={reload} />
+      <Working job={job} />
       {check.err && <Alert severity="error">{check.err}</Alert>}
       <Section
         title={c ? `The case, checked ${day(c.day)}` : 'The case'}

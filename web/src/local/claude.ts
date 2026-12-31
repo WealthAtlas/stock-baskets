@@ -45,15 +45,10 @@ export async function saveSettings({ command, model, effort }: Settings): Promis
   await saveSetting('effort', effort);
 }
 
-/** Opens Claude Code in a terminal on a basket. */
-export async function discuss(id: number): Promise<void> {
+/** Opens Claude Code in a terminal, on nothing yet: for what no page does. */
+export async function openTerminal(): Promise<void> {
   const { command } = await settings();
-  const prompt = `/basket-review basket ${id}`;
-  await runner('/open', {
-    title: 'basket-review',
-    folder: 'stock-baskets', // beside the runner's own
-    command: `${command} '${prompt}'`,
-  });
+  await runner('/open', { title: 'Stock Baskets', folder: 'stock-baskets', command }); // the folder is beside the runner's own
 }
 
 export async function sha256(text: string): Promise<string> {

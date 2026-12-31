@@ -24,12 +24,14 @@ import {
   type Angle,
   type Basket,
   type Finder,
+  type Idea,
+  type JobCheck,
   type Rules,
   type Scan,
   type Scanned,
 } from '../api';
 import { DataTable, Field, Loaded, NUMBER, Section, SELECT, type Column } from '../ui';
-import { Check } from './Check';
+import { Asking, Check } from './Check';
 
 const SCORES = ['value', 'quality', 'growth', 'trend'] as const;
 
@@ -169,6 +171,7 @@ function Search({
           {own
             ? 'Your own filters screen every market of this basket. '
             : 'Claude turns the bio and the strategy into a few searches of every market of this basket. '}
+          {b.bio && 'It also names companies that such searches miss, each with a source. '}
           The app scores what passes. Claude checks the best on the web and compares them with what
           you hold, so that a pick adds something new. The picks are then followed under What to do,
           with prices to buy and sell at. It takes some minutes.
@@ -206,6 +209,16 @@ function Search({
   );
 }
 
+/** Why Claude named it, with the page that shows it. */
+const Why = ({ x }: { x: Idea }) => (
+  <Typography variant="caption" component="div" color="text.secondary" sx={{ maxWidth: 320 }}>
+    Claude named it: {x.why}{' '}
+    <MuiLink href={x.source} target="_blank" rel="noreferrer">
+      Source
+    </MuiLink>
+  </Typography>
+);
+
 function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: () => void }) {
   const { busy, err, post } = usePost();
   const added = new Set(f.added);
@@ -221,6 +234,8 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
   const add = async (x: Scanned) => {
     if (await post(`/baskets/${b.id}/find/add/${encodeURIComponent(x.symbol)}`, {})) reload();
   };
+  const ideas = new Map(s.ideas?.map(x => [x.symbol, x]));
+  const lost = s.ideas?.filter(x => x.left_out) ?? [];
   const stock: Column<Scanned> = {
     head: 'Stock',
     cell: x => (
@@ -248,6 +263,7 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
               {t}
             </Typography>
           ))}
+        {ideas.has(x.symbol) && <Why x={ideas.get(x.symbol)!} />}
       </Box>
     ),
   };
@@ -341,6 +357,16 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
               {filterLines(a).join('; ') || 'Every kind of stock'}.
             </Typography>
           ))}
+          {lost.map(x => (
+            <Typography key={x.name} variant="body2">
+              <b>Claude named {x.name}, left out:</b> {x.left_out}.
+            </Typography>
+          ))}
+          {s.ideas_error && (
+            <Typography variant="body2">
+              Claude could name no companies itself: {s.ideas_error}
+            </Typography>
+          )}
           <Typography variant="body2" color="text.secondary">
             {qty(s.read)} companies were read in full, shared by the searches and the markets, the
             largest first.
@@ -379,12 +405,47 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
   );
 }
 
+/** The new stocks of a scan, as Claude gets to them. */
+function Coming({ b, checks }: { b: Basket; checks: JobCheck[] }) {
+  const mine = new Set([...b.assets, ...b.others].map(a => a.symbol));
+  const fresh = checks.filter(x => !mine.has(x.symbol));
+  if (!fresh.length) return null;
+  return (
+    <Section title={`Claude is checking ${fresh.length} new stocks`}>
+      <DataTable
+        rows={fresh}
+        rowKey={x => x.symbol}
+        empty=""
+        columns={[
+          {
+            head: 'Stock',
+            cell: x => (
+              <Box sx={{ minWidth: 176 }}>
+                <b>{ticker(x.symbol)}</b>
+                <br />
+                {x.name}
+              </Box>
+            ),
+          },
+          { head: "Claude's check", cell: x => <Asking x={x} /> },
+        ]}
+      />
+      <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>
+        Which are picked, and how much of each, follows when all are checked and compared.
+      </Typography>
+    </Section>
+  );
+}
+
 export default function Find({
   b,
+  checks,
   onBio,
   onStrategy,
 }: {
   b: Basket;
+  /** of the stocks that Claude looks at now */
+  checks: JobCheck[];
   onBio: () => void;
   onStrategy: () => void;
 }) {
@@ -395,6 +456,7 @@ export default function Find({
       {f => (
         <Stack spacing={3}>
           <Search b={b} f={f} reload={reload} onBio={onBio} onStrategy={onStrategy} />
+          <Coming b={b} checks={checks} />
           {f.scan && <Results b={b} f={f} s={f.scan} reload={reload} />}
         </Stack>
       )}

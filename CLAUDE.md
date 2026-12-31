@@ -31,8 +31,8 @@ The shared way of working (plan first, then build fast; tests; docs) is in the w
 ## Rules
 
 - **The app never places an order** and has no broker connection.
-- **Claude judges, code keeps it honest.** Claude says by the basket's strategy which of the stocks that code found deserve a place, how much, and at which prices to act: no fixed formulas for these. Code refuses what
-  can't be right, keeps the user's limits, and works out amounts and what to do now. Claude can't add a stock that code didn't find, and the user's own prices win.
+- **Claude judges, code keeps it honest.** Claude says by the basket's strategy which stocks deserve a place, how much, and at which prices to act: no fixed formulas for these. Code refuses what
+  can't be right, keeps the user's limits, and works out amounts and what to do now. Claude may name a stock that the searches miss, but only one that code finds in the basket's markets, scores and has checked like any other is picked. The user's own prices win.
 - **Figures come from code.** Claude never works out growth, P/E or any other figure; it is given them.
 - **Unknown is shown as unknown**, never as 0 or a guess. A missing price must not look like a loss or set off an alert.
 - **Every change to a basket is an event that stays**: what, when and why. Growth and holdings are worked out from the events.

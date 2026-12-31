@@ -20,7 +20,7 @@ import {
   Typography,
   type TextFieldProps,
 } from '@mui/material';
-import type { FormEvent, ReactNode } from 'react';
+import { Fragment, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { glass } from './theme';
 
@@ -71,11 +71,14 @@ export function DataTable<T>({
   rows,
   rowKey,
   empty,
+  below,
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string | number;
   empty: string;
+  /** text on a row, under its figures and as wide as all of them */
+  below?: (row: T) => ReactNode;
 }) {
   if (rows.length === 0)
     return (
@@ -96,17 +99,30 @@ export function DataTable<T>({
       </TableHead>
       <TableBody>
         {rows.map(r => (
-          <TableRow key={rowKey(r)}>
-            {columns.map(c => (
-              <TableCell
-                key={c.head}
-                align={c.num ? 'right' : undefined}
-                sx={{ color: c.color?.(r), fontWeight: c.bold ? 600 : undefined }}
-              >
-                {c.cell(r)}
-              </TableCell>
-            ))}
-          </TableRow>
+          <Fragment key={rowKey(r)}>
+            <TableRow>
+              {columns.map(c => (
+                <TableCell
+                  key={c.head}
+                  align={c.num ? 'right' : undefined}
+                  sx={{
+                    color: c.color?.(r),
+                    fontWeight: c.bold ? 600 : undefined,
+                    borderBottom: below && 0,
+                  }}
+                >
+                  {c.cell(r)}
+                </TableCell>
+              ))}
+            </TableRow>
+            {below && (
+              <TableRow>
+                <TableCell colSpan={columns.length} sx={{ pt: 0, pb: 2 }}>
+                  {below(r)}
+                </TableCell>
+              </TableRow>
+            )}
+          </Fragment>
         ))}
       </TableBody>
     </Table>

@@ -15,12 +15,13 @@ import {
   whole,
   type Basket,
   type Case,
+  type JobCheck,
   type NowLine,
   type Verdict,
   VERDICT,
 } from '../api';
 import { DataTable, Section, signColor, StatRow, type Column } from '../ui';
-import { Check, CHECK, SideBySide } from './Check';
+import { Check, Said, SideBySide } from './Check';
 import type { Start } from './dialogs';
 
 const SCORES = [
@@ -155,12 +156,15 @@ function PriceProblems({ b }: { b: Basket }) {
 /** What to do today in this basket, what is held, and what is followed until it is time to buy. */
 export default function Now({
   b,
+  checks,
   onTrade,
   onAdd,
   onStrategy,
   onCapital,
 }: {
   b: Basket;
+  /** of the stocks that Claude looks at now */
+  checks: JobCheck[];
   onTrade: (kind: 'buy' | 'sell', start: Start) => void;
   onAdd: () => void;
   onStrategy: () => void;
@@ -176,6 +180,7 @@ export default function Now({
   const todo = lines.filter(x => TO_DO.includes(x.verdict));
   const held = lines.filter(x => x.held);
   const followed = lines.filter(x => !x.held);
+  const said = (x: NowLine) => <Said x={x} asking={checks.find(c => c.symbol === x.symbol)} />;
   const stock: Column<NowLine> = {
     head: 'Stock',
     cell: x => (
@@ -441,15 +446,17 @@ export default function Now({
           )}
           <Typography variant="body2" color="text.secondary">
             Analyze checks what you hold and follow with today&apos;s news and prices, in some
-            minutes. For new stocks, use Find stocks.
+            minutes. What Claude says of each stock is on its row below, as soon as it is there. For
+            new stocks, use Find stocks.
           </Typography>
         </Stack>
       </Section>
-      <Section title="Scorecard: what you hold">
+      <Section title="What you hold, and what Claude says of it">
         <DataTable
           rows={held}
           rowKey={x => x.symbol}
           empty="Nothing held. Buy at your broker, then record the buy here."
+          below={said}
           columns={[
             stock,
             { head: 'State', bold: true, cell: x => VERDICT[x.verdict] },
@@ -466,15 +473,6 @@ export default function Now({
               num: true,
               cell: (x: NowLine) => score(x.case?.scores[k]),
             })),
-            {
-              head: 'The reason for it',
-              cell: x => (
-                <>
-                  {CHECK[x.case?.verdict ?? ''] || 'Not checked yet'}
-                  <CheckedOn x={x} />
-                </>
-              ),
-            },
             {
               head: 'Share, wanted',
               num: true,
@@ -522,10 +520,10 @@ export default function Now({
           rows={followed}
           rowKey={x => x.symbol}
           empty="None. What a scan picks is followed here until its price or its news says buy."
+          below={said}
           columns={[
             stock,
             { head: 'State', bold: true, cell: x => VERDICT[x.verdict] },
-            { head: 'Why', cell: x => <Box sx={{ minWidth: 200, maxWidth: 400 }}>{x.reason}</Box> },
             price,
             {
               head: 'Buy at or under',

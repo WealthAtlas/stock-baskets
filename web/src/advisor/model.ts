@@ -4,6 +4,7 @@
  *
  * - `strategy`: draft how a basket decides, from its bio. The user saves it; every other question hears it
  * - `rules`: turn bio and strategy into searches of the market. Asked when a scan starts
+ * - `ideas`: which companies fit that such searches miss? Code looks each up before anything else is done with it
  * - `belongs`: which of the companies that passed are not what the bio asks for?
  * - `opinion`: may this stock be bought, and at which prices to act?
  * - `holding`: does the reason for a stock that is held still stand, and at which prices to act?
@@ -11,7 +12,7 @@
  * - `levels`: the part of `opinion` and `holding` that asks for the prices and the day
  * - `comparison`: all of them side by side: how much of the basket does each deserve?
  *
- * Claude judges only stocks that code found, and business/case.ts refuses prices that can't be right.
+ * Claude may name a stock, but judges only those that code has found and read, and business/case.ts refuses prices that can't be right.
  * Raise a question's `version` when its words or data change: it is saved with each answer.
  */
 

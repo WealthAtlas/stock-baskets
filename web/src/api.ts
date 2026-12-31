@@ -144,6 +144,12 @@ export interface NowLine {
   case: Case | null;
   /** the check is too old to buy on */
   check_old: boolean;
+  /** what Claude said of it beside the others; null when they were not compared */
+  in_basket: {
+    adds: string;
+    same_risk: { symbols: string[]; why: string }[];
+    stronger: { symbol: string; why: string }[];
+  } | null;
   /** the day on which the newest reason to do it was seen; null when nothing happened or no look has come yet */
   since: string | null;
 }
@@ -164,6 +170,27 @@ export interface Job {
   running: boolean;
   step: string;
   error: string;
+  /** each stock that Claude is asked about, while it runs */
+  checks: JobCheck[];
+}
+export interface JobCheck {
+  /** as the basket calls it; of a new one as the scan does */
+  symbol: string;
+  name: string;
+  done: boolean;
+  verdict: Checked | '';
+  summary: string;
+  error: string;
+}
+/** What Claude named itself in a scan. */
+export interface Idea {
+  /** "" when it was not found */
+  symbol: string;
+  name: string;
+  why: string;
+  source: string;
+  /** why it was not read, or "" */
+  left_out: string;
 }
 
 export interface Asset {
@@ -395,7 +422,8 @@ export interface Company {
 /** Claude on all of them side by side. */
 export interface Comparison {
   weaker: { held: string; new: string; why: string }[];
-  overlaps: string[];
+  /** only words in one from before they were shown at each stock */
+  overlaps: (string | { symbols: string[]; why: string })[];
   summary: string;
 }
 
@@ -427,6 +455,9 @@ export interface Scan {
   bio_error: string;
   /** figures that a market's source stopped giving, in words; not in the first scans */
   missing?: string[];
+  /** not in earlier scans */
+  ideas?: Idea[];
+  ideas_error?: string;
   comparison: Comparison | null;
   comparison_error: string;
   stocks: Scanned[];

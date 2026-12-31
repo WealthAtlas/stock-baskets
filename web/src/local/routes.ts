@@ -1,5 +1,6 @@
 /** What the pages and Claude's tools ask. Each route checks the input, calls the code and returns its answer. */
 import { SyncApiError } from 'wealth-sync';
+import { ofOne, type Answer as Compared } from '../advisor/comparison';
 import { put, Unusable } from '../advisor/model';
 import * as advice from '../advisor/strategy';
 import { COUNTS, words, type Strategy } from '../advisor/strategy';
@@ -283,16 +284,25 @@ async function show({ id }: Asked) {
   const held = new Set(rows.map(r => r.symbol));
   const [rules, cases] = await Promise.all([rulesOf(id), store.cases(id)]);
   const drawn = overview.chart(events, closes, compared, today);
+  const now = await nowIn(b, today);
+  const whole = await finder.onTheWhole(id);
+  const beside = (whole as { comparison?: Compared | null } | null)?.comparison;
   return {
     ...(await head(b, today)),
     today,
-    now: await nowIn(b, today),
+    now: {
+      ...now,
+      lines: now.lines.map(x => ({
+        ...x,
+        in_basket: beside ? ofOne(beside, marketSymbol(home, x.symbol)) : null,
+      })),
+    },
     looked: {
       at: (await store.watched()).get(id) ?? null,
       late: (await overdue()).has(id),
       tells: !away(),
     },
-    whole: await finder.onTheWhole(id),
+    whole,
     news_unread: await unread(b),
     strategy: await store.strategy(id),
     limits: Object.fromEntries(LIMITS.map(k => [k, rules[k]])),
@@ -693,11 +703,6 @@ const ROUTES: Record<string, Route> = {
     return ok;
   },
 
-  'POST /baskets/:id/discuss': async ({ id }) => {
-    await find(id);
-    await claude.discuss(id);
-    return ok;
-  },
   'POST /baskets/:id/analyze': analyze,
   /** Of what is held. */
   'POST /baskets/:id/news': async ({ id }) => {
@@ -738,6 +743,10 @@ const ROUTES: Record<string, Route> = {
     return ok;
   },
   'POST /settings/try-claude': claude.attempt,
+  'POST /terminal': async () => {
+    await claude.openTerminal();
+    return ok;
+  },
   /** The code from mcp/.token, or '' to turn it off. */
   'POST /claude-code': ({ body }) => {
     bridge.save(text(body, 'code'));

@@ -67,6 +67,7 @@ contributed (\`gain\` in money, \`points\` of the basket's growth in percent; th
 - \`verdict\`: sell (the reason is gone, with a source), trim (over a limit), look (something needs the user), more, buy, wait, hold, skip; reason, quantity and amount.
 - \`case\`: Claude's last check, and the prices to act at (\`buy_at\`, \`sell_below\`, \`sell_above\`), \`review\` day, \`wrong_if\` and \`share\` of the basket. \`by\` says who set
   them, \`day\` when. They are in the basket's currency, under \`own\` in the stock's.
+- \`in_basket\`: Claude on it beside the others: what it \`adds\`, which have the \`same_risk\`, what looks \`stronger\`.
 \`at_risk\`: % of the basket lost if every held stock with a sell price fell to it; \`no_sell_price\` lists those without, \`past_sell_price\` those already under it: neither is in the figure.
 A buy needs a check of the last 14 days (\`check_old\`): without one the verdict is look, and \`check_stock\` settles it.
 \`whole\`: what Claude last said of all of them side by side, in a scan or an analysis; \`old\` after a week.`,
@@ -95,6 +96,7 @@ A buy needs a check of the last 14 days (\`check_old\`): without one the verdict
 - \`stocks\`: those that Claude checked, with score (0 to 100 against comparable stocks), \`opinion\`, the \`share\` of the basket that it gives each and why.
 - \`others\`: the best that were not checked. \`why_not\`: how many were left out for each reason.
 - \`comparison\`: what Claude says of all of them side by side. \`volatility\`: of the basket, in % a year, now and after all that is to do.
+- \`ideas\`: companies that Claude named beside the searches, each with why and source; \`left_out\` says why one was not read.
 - \`missing\`: figures that a market's source stopped giving, so that the scores were made without them.
 What to do now is not here but in get_basket, under \`now\`. No scan: \`scan\` is null.`,
     { basket_id: z.number().int(), others: z.number().int().default(15) },

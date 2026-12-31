@@ -45,12 +45,24 @@ export async function readAll(run: Run): Promise<void> {
   if (!held.length) throw new Refused('No stock is held, so there is no news to read');
   run.step(`Claude reads the news of ${held.length} stocks`);
   const errors = new Map<string, string>();
+  const known = await store.assets(b.id);
+  const checks = held.map(symbol => ({
+    symbol,
+    name: known.get(symbol)!.name,
+    done: false,
+    verdict: '',
+    summary: '',
+    error: '',
+  }));
+  run.tell(checks);
   let ready = 0;
   await Promise.all(
-    held.map(async s => {
+    held.map(async (s, i) => {
       // saved already when the page was closed after it
       const error = await run.once(`news of ${s}`, () => readOne(run, b, s));
       if (error) errors.set(s, error);
+      checks[i] = { ...checks[i], done: true, error };
+      run.tell(checks);
       run.step(`Read the news of ${++ready} of ${held.length} stocks`);
     })
   );

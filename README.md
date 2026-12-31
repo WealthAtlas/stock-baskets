@@ -33,7 +33,7 @@ since the page was loaded, and why something failed. Logs are not saved: keep th
 ## Work with Claude
 
 Once in each browser: `pbcopy < mcp/.token` (the file is made when Claude Code first starts here), then paste it in Settings → Claude. With the page open, start `claude` in this folder and
-allow the `baskets` MCP server, or press "Discuss with Claude" on a basket. Then ask in your own words:
+allow the `baskets` MCP server, or press "Claude in terminal" in the sidebar. Then ask in your own words:
 
 - "Find stocks for my exporters basket" (`basket-find`)
 - "I bought 40 RELIANCE at 1,221 today" (`basket-record`)
@@ -54,7 +54,7 @@ currency. For a stock from another market, record the total that your broker sho
 
 On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours.
 
-**Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
+**Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. Its answers are on the row of each stock. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
 The command that runs Claude, its model and effort are under Settings → Claude, where "Save and test" shows whether it works.
 
 ## What is new

@@ -1,10 +1,10 @@
-import { Alert, Button, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Button, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { usePoll, usePost, type Basket } from '../api';
+import { usePoll, type Basket } from '../api';
 import { Loaded, PageHead } from '../ui';
 import { Changelog } from './Changelog';
-import { Working } from './Check';
+import { useJob, Working } from './Check';
 import { AddDialog, BioDialog, MoneyDialog, TradeDialog, type Start } from './dialogs';
 import Find from './Find';
 import Now from './Now';
@@ -24,7 +24,7 @@ type TabName = keyof typeof TABS;
 
 function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void }) {
   const [open, setOpen] = useState<Open | null>(null);
-  const talk = usePost();
+  const job = useJob(b.id, reload);
   const close = () => setOpen(null);
   const props = {
     basket: b,
@@ -54,15 +54,11 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
         <Button onClick={show('money')}>Capital or dividend</Button>
         <Button onClick={show('strategy')}>Strategy</Button>
         <Button onClick={show('bio')}>Edit</Button>
-        <Button loading={talk.busy} onClick={() => void talk.post(`/baskets/${b.id}/discuss`, {})}>
-          Discuss with Claude
-        </Button>
       </PageHead>
-      {talk.err && <Alert severity="error">Claude did not open: {talk.err}</Alert>}
       <Typography variant="body2" sx={{ maxWidth: '80ch', whiteSpace: 'pre-wrap' }}>
         <b>Bio:</b> {b.bio || 'none yet. Write what this basket is after, under Edit.'}
       </Typography>
-      <Working id={b.id} onDone={reload} />
+      <Working job={job} />
       <Tabs value={tab} variant="scrollable" sx={{ borderBottom: 1, borderColor: 'divider' }}>
         {Object.entries(TABS).map(([k, label]) => (
           <Tab
@@ -77,13 +73,16 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
       {tab === 'now' && (
         <Now
           b={b}
+          checks={job?.checks ?? []}
           onTrade={(what, start) => setOpen({ what, start })}
           onAdd={show('add')}
           onStrategy={show('strategy')}
           onCapital={show('money')}
         />
       )}
-      {tab === 'find' && <Find b={b} onBio={show('bio')} onStrategy={show('strategy')} />}
+      {tab === 'find' && (
+        <Find b={b} checks={job?.checks ?? []} onBio={show('bio')} onStrategy={show('strategy')} />
+      )}
       {tab === 'results' && <Results b={b} onCapital={show('money')} />}
       {tab === 'changelog' && (
         <Changelog title="Changelog" b={b} rows={b.changelog} onSaved={reload} />

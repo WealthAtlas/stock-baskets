@@ -23,7 +23,7 @@ flowchart LR
     runner --> script["price script: Node with the network only"]
     runner --> cli["Claude CLI: web search only"]
     runner --> disk[("backups, unit prices")]
-    runner -->|"Discuss with Claude"| CC["Claude Code: skills"] --> mcp["mcp/: tools"] <-->|"socket"| routes
+    runner -->|"Claude in terminal"| CC["Claude Code: skills"] --> mcp["mcp/: tools"] <-->|"socket"| routes
     WA["Wealth Atlas value script"] -->|"unit price only"| runner
 ```
 
@@ -113,7 +113,7 @@ pnpm --dir web build                # only to try a build: the published one is 
 - `navigator.storage.persist()` asks Chrome not to clear it.
 - **One tab does the work** (`navigator.locks`), or two would ask and send twice.
 - **What takes minutes is a job** (`local/jobs.ts`). Every answer that it got from outside is saved, so a page closed halfway starts the job from the top, with the same answers, and asks only
-  for what is missing. Its result is saved in one go. After 6 hours it has to be started again.
+  for what is missing. Its result is saved in one go. After 6 hours it has to be started again. The answer on each stock is shown as it comes (`checks` of the job), before that.
 
 ## Logs
 
@@ -219,6 +219,7 @@ One button. `local/finder.ts` runs a scan as a job, `business/ranking.ts` scores
 flowchart LR
     bio["Bio, strategy, names of what is held"] -->|Claude| angles["2 to 4 searches"]
     angles --> read["Screen every market; figures and 2 years of prices, up to 250"]
+    angles -->|Claude| ideas["Up to 8 companies that these miss, looked up in the markets"] --> read
     own["The basket's own stocks"] --> score
     read --> score["Score all together"] --> best["Best of each search, in turns"]
     best --> belongs["Claude takes out what the bio doesn't ask for"] --> short["Shortlist"]
@@ -229,6 +230,9 @@ flowchart LR
 - **Searches** (`advisor/rules.ts`, `Angle`): Claude turns bio and strategy into a few, each another way to be right for the basket, used in every market. When fewer than 3 companies pass for each stock
   wanted, it is asked to widen them, at most twice; one that can't be used is left out when another works. They are kept while bio, strategy, markets and holdings stay the same.
   The user can set their own, one search (`from_bio` false).
+- **Claude's ideas** (`advisor/ideas.ts`; the user's choice, 31 December 2026): what a screener can't see, such as a changed business or a spin-off. Each needs a link. Code takes the symbol only when the name
+  agrees (`listing`), as one from memory may be another company's, and says why one was left out. From there an idea is one more search, "Claude's idea": it takes turns with the others on the shortlist, needs a score, and
+  is checked by a question that doesn't know whose idea it was. When the question fails, the scan goes on and says so.
 - **Markets:** a market cap in a filter is in the basket's currency and converted. A company listed in several is read once, known by its name (`plain`): the home market first, then the
   US. The least turnover is of the market that is bought in.
 - **Read:** an equal part of the 250 for each search and market, the largest first; what one leaves goes to the others. A score is a rank among comparable stocks, so it needs all of
@@ -243,7 +247,7 @@ flowchart LR
 - **Checks:** each stock once, 8 at a time: does something speak against buying, is it hyped, or cheap because its business is being worn away (`advisor/opinion.ts`), or does the reason in the notes of the buys still stand (`advisor/holding.ts`)? Both set the
   prices and the day (`advisor/levels.ts`). One stock can be checked again alone, in under a minute; that keeps its share.
 - **Comparison** (`advisor/comparison.ts`): one question over all of them, without web search, says how much of the basket each deserves, 0 for no place. When it fails, a new stock waits
-  without a share and a held one keeps the one it had.
+  without a share and a held one keeps the one it had. It also says what a stock adds, which share a risk and what looks stronger: shown on the row of each (`ofOne`), from the last scan or analysis.
 - **Picks** are put into the basket and followed. A later scan takes out what an earlier one put there and it no longer picks, unless it was bought or the user set its prices.
 - **What Claude hears:** names, figures, scores, limits, the strategy, the notes of the buys, the prices it set before. Never quantity, cost, growth or amounts.
 - **Neither the score nor Claude's judgement has been tested on past data**, and the page says so. Claude's can't be: a model may remember how the past turned out. Every scan and case is saved, to
@@ -303,8 +307,8 @@ Yahoo is only a source. It is no official API: it may break, lack a market or pu
 The skills in `.claude/skills/` say what to do with them: `basket-find`, `basket-record`, `basket-review`.
 A new tool is a route in `web/src/local/routes.ts` and an entry in `mcp/tools.js`.
 
-"Discuss with Claude" on a basket (`discuss` in `web/src/local/claude.ts`) asks the `wealth-runner` repo's service on `127.0.0.1:8771` to open a terminal with
-`/basket-review` for it. The page makes the command, with the one from Settings.
+"Claude in terminal" in the sidebar (`openTerminal` in `web/src/local/claude.ts`) asks the `wealth-runner` repo's service on `127.0.0.1:8771` to open a terminal in this folder with the command from Settings and no
+task: for what no page does. What has a page is asked there and shown there, never in a terminal or a chat.
 
 ## Alerts
 

@@ -57,7 +57,7 @@ function AskClaude({ p }: { p: SettingsPage }) {
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
             Finds stocks from the bio and checks them on the web, through Claude Code on this Mac.
-            “Discuss with Claude” opens the same command. These settings stay in this browser.
+            “Claude in terminal” opens the same command. These settings stay in this browser.
           </Typography>
           {!ready && (
             <Typography variant="body2">
@@ -201,7 +201,7 @@ function ClaudeCode({ p, again }: { p: SettingsPage; again: () => void }) {
   return (
     <Pasted
       title="Claude Code"
-      about="Lets a Claude Code session in the stock-baskets folder, also the one that “Discuss with Claude” opens, read and change your baskets while this page is open. What it reads is sent to Anthropic."
+      about="Lets a Claude Code session in the stock-baskets folder, also the one that “Claude in terminal” opens, read and change your baskets while this page is open. What it reads is sent to Anthropic."
       name="Pairing code"
       file="stock-baskets/mcp/.token"
       path="/claude-code"

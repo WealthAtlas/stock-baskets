@@ -143,7 +143,8 @@ async function hear(says: object | Error, meanwhile = async () => undefined as u
     return says instanceof Error ? says : said;
   };
   vi.mocked(runner).mockImplementation(madeUp({ claude }) as typeof runner);
-  const run = { id: 1, step: () => undefined, once: (_: string, x: () => unknown) => x() };
+  const nothing = () => undefined;
+  const run = { id: 1, step: nothing, tell: nothing, once: (_: string, x: () => unknown) => x() };
   await readAll({ ...run, forget: () => undefined } as unknown as Run);
 }
 const theCase = async () => (await store.cases(1)).get('A')!;

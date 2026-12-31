@@ -2,7 +2,8 @@
  * Finding stocks for one basket: the scan. And the analysis of what is in it, without a scan.
  *
  * Claude reads the bio, the strategy and the names of what is held, and turns them into a few searches, each from another angle.
- * Every market of the basket is screened by each, and business/ranking.ts scores all that was read, with the basket's own stocks.
+ * It also names companies that such searches miss, and code looks each up. Every market of the basket is screened by each search, and
+ * business/ranking.ts scores all that was read, Claude's ideas and the basket's own stocks among them.
  * Claude takes what is not what the bio asks for out of the best, checks a shortlist and what is held on the web, each stock
  * once, and then says side by side how much of the basket each deserves. What it finds is saved as the case of each stock;
  * business/today.ts works out what to do from it, every day, without another scan.
@@ -10,6 +11,7 @@
 import * as belongs from '../advisor/belongs';
 import * as comparison from '../advisor/comparison';
 import * as holding from '../advisor/holding';
+import * as ideas from '../advisor/ideas';
 import { put, type Ask } from '../advisor/model';
 import * as opinion from '../advisor/opinion';
 import * as rules from '../advisor/rules';
@@ -53,6 +55,7 @@ import { FIGURES, Market, marketOf, type Rates } from './market';
 import { FIRST, readPlan, rulesOf, type Rules } from './plans';
 import { refresh } from './prices';
 import * as sources from './sources';
+import { allIn } from './stocks';
 import * as store from './store';
 import { catchUp } from './sync';
 
@@ -68,6 +71,8 @@ const BEST = 30;
 const TOGETHER = 15;
 /** Letters of what a company does, for the question which ones belong. */
 const ABOUT = 300;
+/** Beside the names of the searches: what Claude named itself. */
+const IDEA = "Claude's idea";
 /** The shortest and the longest shortlist, and stocks on it for each free place. */
 const [SHORT, LONG, SPARE] = [6, 20, 1.5];
 /** A correlation worth telling Claude, and how many. */
@@ -227,6 +232,73 @@ async function fromBio(
   return best.rules;
 }
 
+// --- what Claude names itself
+
+interface Idea extends ideas.Idea {
+  /** as the scan calls it, "" when it was not found */
+  symbol: string;
+  left_out: string;
+}
+
+/** The stock of a market that is meant: by its symbol, when the names agree, or by its name alone. A symbol from memory may be another company's. */
+export function listing<T extends { symbol: string; name: string }>(
+  m: Exchange,
+  idea: { symbol: string; name: string },
+  rows: readonly T[]
+): T | undefined {
+  const name = plain(idea.name);
+  const said = name.split(' ');
+  const agrees = (x: T) => {
+    const its = plain(x.name).split(' ');
+    const [few, many] = its.length < said.length ? [its, said] : [said, its];
+    return few.every(w => many.includes(w));
+  };
+  const symbol = marketSymbol(m, idea.symbol);
+  return (
+    rows.find(x => marketSymbol(m, x.symbol) === symbol && agrees(x)) ??
+    rows.find(x => plain(x.name) === name)
+  );
+}
+
+/** Companies that the searches miss, looked up in the markets of the basket. A failure loses nothing: the searches still count. */
+async function propose(ask: Ask, b: store.Basket, r: Rules, today: string) {
+  if (!b.bio) return { found: [], error: '' };
+  try {
+    const answer = await put<ideas.Answer>(
+      ideas.QUESTION,
+      ask,
+      ideas.prompt({
+        bio: b.bio,
+        strategy: words(await store.strategy(b.id)),
+        held: await heldNames(b),
+        markets: b.markets.map(m => [m, MARKETS[m].market]),
+        searches: r.angles.map(({ name, filters, sectors, industries }) => ({
+          name,
+          filters,
+          sectors,
+          industries,
+        })),
+        today,
+      })
+    );
+    const found: Idea[] = [];
+    for (const x of ideas.usable(answer)) {
+      const m = b.markets.includes(x.market) ? MARKETS[x.market] : undefined;
+      const row = m && listing(m, x, await allIn(m));
+      const symbol = row ? marketSymbol(m, row.symbol) : '';
+      const left_out = !m
+        ? 'It is in none of the markets of this basket'
+        : row
+          ? ''
+          : `There is no such stock in ${m.market}`;
+      found.push({ ...x, symbol, left_out });
+    }
+    return { found, error: '' };
+  } catch (e) {
+    return { found: [], error: messageOf(e) };
+  }
+}
+
 // --- reading the markets
 
 /** One reads at a time, over all baskets and tabs: a source refuses who asks too much. */
@@ -297,7 +369,13 @@ const indexMoves = (run: Run, b: store.Basket) =>
     })
   );
 
-async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
+async function readMarkets(
+  run: Run,
+  b: store.Basket,
+  r: Rules,
+  rates: Rates,
+  asked: ReturnType<typeof propose>
+) {
   const home = MARKETS[b.currency];
   const mine = await marketOf(b, rates);
   const last = (c: Exchange) => (c === home ? 0 : c.code === 'USD' ? 1 : 2);
@@ -335,7 +413,21 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
     ),
     sources.MOST
   );
-  if (!screened.length && !mine.own.size)
+  run.step('Claude looks for companies that these searches miss');
+  const { found: named, error: ideas_error } = await asked;
+  for (const x of named) {
+    if (x.left_out) continue;
+    const same = plain(x.name);
+    x.symbol = company.get(same) ?? x.symbol;
+    if (mine.own.has(x.symbol) || taken.has(same)) {
+      x.left_out = 'It is in the basket already';
+      continue;
+    }
+    if (!of.has(x.symbol)) of.set(x.symbol, MARKETS[x.market]);
+    byAngle.set(IDEA, (byAngle.get(IDEA) ?? new Set()).add(x.symbol));
+  }
+  const proposed = [...(byAngle.get(IDEA) ?? [])];
+  if (!screened.length && !proposed.length && !mine.own.size)
     throw new Refused('No stock passes these filters. Loosen one');
   // the basket's own are scored too, whether or not they pass; only stocks can be known to a source
   const known = await store.assets(b.id);
@@ -345,7 +437,7 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
     const { code } = mine.exchange(s);
     rates[code] ??= await rateOf(run, code, home.code);
   }
-  const wanted = [...new Set([...screened, ...extra])];
+  const wanted = [...new Set([...screened, ...proposed, ...extra])];
   run.step(`Reading ${wanted.length} companies`);
   const read = await readAll(
     run,
@@ -366,7 +458,11 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
   const lacks = await missing(b, market);
   for (const x of market.rows)
     x.angles = [...byAngle].filter(([, symbols]) => symbols.has(x.symbol)).map(([name]) => name);
+  for (const x of named)
+    if (!x.left_out && !market.found.has(x.symbol)) x.left_out = 'There are no figures for it';
   const about = {
+    ideas: named,
+    ideas_error,
     format: FORMAT,
     at: store.now(),
     day: todayIn(home),
@@ -421,7 +517,16 @@ async function checkAll(run: Run, ask: Ask, market: Market, todo: string[]): Pro
   const { bio } = market.basket;
   let ready = 0;
   run.step(`Claude checks ${todo.length} stocks: ${todo.join(', ')}`);
-  const one = async (s: string) => {
+  const checks = todo.map(s => ({
+    symbol: market.own.get(s) ?? s,
+    name: market.names.get(s) ?? market.by.get(s)?.name ?? '',
+    done: false,
+    verdict: '',
+    summary: '',
+    error: '',
+  }));
+  run.tell(checks);
+  const one = async (s: string, i: number) => {
     const told = market.told(s); // these search the web: never amounts
     const where = market.exchange(s).market;
     try {
@@ -436,6 +541,9 @@ async function checkAll(run: Run, ask: Ask, market: Market, todo: string[]): Pro
     } catch (e) {
       market.errors.set(s, messageOf(e));
     }
+    const { verdict = '', summary = '' } = market.answers.get(s) ?? {};
+    checks[i] = { ...checks[i], done: true, verdict, summary, error: market.errors.get(s) ?? '' };
+    run.tell(checks);
     run.step(`Claude checked ${++ready} of ${todo.length} stocks`);
   };
   await Promise.all(todo.map(one));
@@ -468,7 +576,7 @@ async function compare(ask: Ask, market: Market, r: Rules, couldBuy: Row[]) {
     return {
       ...market.told(s),
       held: market.held.has(s),
-      found_by: market.by.get(s)?.angles ?? [],
+      found_by: (market.by.get(s)?.angles ?? []).filter(x => x !== IDEA), // its own idea must not count for more
       check: answer ? { ...answer, sources: undefined, version: undefined } : 'not checked',
     };
   });
@@ -529,7 +637,7 @@ export async function scan(run: Run): Promise<void> {
       if (made !== r) await store.saveRules(b.id, made);
       r = made;
     }
-    return { ...(await readMarkets(run, b, r, rates)), r };
+    return { ...(await readMarkets(run, b, r, rates, propose(ask, b, r, todayIn(home)))), r };
   });
   const bio_error = b.bio ? await takeOut(run, ask, market) : '';
   const held = new Map([...market.held].map(s => [s, market.sector(s)]));

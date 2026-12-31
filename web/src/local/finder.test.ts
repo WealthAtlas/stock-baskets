@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import * as belongs from '../advisor/belongs';
 import * as comparison from '../advisor/comparison';
 import * as holding from '../advisor/holding';
+import * as ideas from '../advisor/ideas';
 import * as news from '../advisor/news';
 import * as opinion from '../advisor/opinion';
 import * as rules from '../advisor/rules';
@@ -55,7 +56,7 @@ let claude: Record<string, Answer>;
 /** What it was asked: the question and the prompt. */
 let asked: [string, string][];
 const kindOf = new Map(
-  Object.entries({ belongs, comparison, holding, news, opinion, rules }).map(([k, q]) => [
+  Object.entries({ belongs, comparison, holding, ideas, news, opinion, rules }).map(([k, q]) => [
     q.QUESTION.system,
     k,
   ])
@@ -110,7 +111,13 @@ beforeEach(async () => {
   vi.stubGlobal('location', { origin: 'http://127.0.0.1:8770' });
   asked = [];
   listed = ['A.NS', 'B.NS'];
-  claude = { belongs: { out: [] }, opinion: fits, holding: stands, comparison: shares() };
+  claude = {
+    belongs: { out: [] },
+    ideas: { ideas: [] },
+    opinion: fits,
+    holding: stands,
+    comparison: shares(),
+  };
   const yahoo = (given: object) => {
     const x = given as Record<string, string & string[]>;
     if (x.call === 'chart') return chart(x.symbol);
@@ -246,6 +253,88 @@ test('closed halfway, a scan goes on and asks nothing twice', async () => {
   }
   expect(await inBasket()).toEqual(['A', 'B', 'HELD']);
   expect(await db.answers.count()).toBe(0);
+});
+
+test('what Claude names is looked up, scored and checked like any other, and a guess is left out', async () => {
+  const idea = { market: 'INR', why: 'Won orders', source: 'https://a.b' };
+  claude.ideas = {
+    ideas: [
+      { ...idea, name: 'B', symbol: 'B' },
+      { ...idea, name: 'D', symbol: 'D' },
+      { ...idea, name: 'HELD.NS', symbol: 'HELD' },
+      { ...idea, name: 'Made up', symbol: 'A' }, // the symbol of another company
+      { ...idea, name: 'X', symbol: 'X', market: 'USD' },
+      { ...idea, name: 'E', symbol: 'E', source: 'I remember it' },
+    ],
+  };
+  returns['D.NS'] = 0.25;
+  // the searches find A and B, the list of the market has more
+  const all = ['A.NS', 'B.NS', 'D.NS', 'HELD.NS'].map(s => ({ symbol: s, name: s[0] }));
+  all[3].name = 'HELD.NS';
+  await db.lists.put({ code: 'INR', at: Date.now(), rows: all });
+  expect(await go('scan')).toBe('');
+  const scan = (await finder.lastScan(1))! as unknown as {
+    ideas: { name: string; left_out: string }[];
+    stocks: { symbol: string; angles: string[] }[];
+  };
+  expect(scan.ideas.map(x => [x.name, x.left_out])).toEqual([
+    ['B', ''],
+    ['D', ''],
+    ['HELD.NS', 'It is in the basket already'],
+    ['Made up', 'There is no such stock in India, NSE'],
+    ['X', 'It is in none of the markets of this basket'],
+  ]);
+  const found = (s: string) => scan.stocks.find(x => x.symbol === s)?.angles;
+  expect(found('B.NS')).toEqual(['Your filters', "Claude's idea"]);
+  expect(found('D.NS')).toEqual(["Claude's idea"]);
+  expect(await inBasket()).toEqual(['A', 'B', 'D', 'HELD']);
+  // neither the check nor the comparison knows whose idea it was
+  const later = asked.filter(([kind]) => kind === 'opinion' || kind === 'comparison');
+  for (const [, p] of later) expect(p).not.toMatch(/Claude's idea|Won orders/);
+  // no idea is no failure of the scan
+  claude.ideas = new Error('limit reached');
+  expect(await go('scan')).toBe('');
+  expect(await finder.lastScan(1)).toMatchObject({ ideas: [], ideas_error: 'limit reached' });
+});
+
+test('each answer is shown as it comes', async () => {
+  let open = () => {};
+  const wait = new Promise<void>(resolve => (open = resolve));
+  claude.opinion = (async (prompt: string) => {
+    if (prompt.startsWith('B.NS')) await wait;
+    return fits;
+  }) as (prompt: string) => object;
+  await jobs.start(1, 'scan');
+  await vi.waitFor(async () => {
+    const { checks } = await jobs.show(1);
+    expect(Object.fromEntries(checks.map(x => [x.symbol, x.verdict]))).toEqual({
+      HELD: 'stands',
+      'A.NS': 'fits',
+      'B.NS': '',
+    });
+  });
+  open();
+  expect(await ended()).toBe('');
+  expect((await jobs.show(1)).checks).toEqual([]);
+});
+
+test('what is said of all is told at each stock, also from a comparison of an earlier version', () => {
+  const x = {
+    summary: '',
+    version: 3,
+    shares: [{ symbol: 'A', share: 5, why: '', adds: 'The only bank' }],
+    overlaps: [{ symbols: ['A', 'B'], why: 'Rates' }],
+    weaker: [{ held: 'A', new: 'C', why: 'No debt' }],
+  };
+  expect(comparison.ofOne(x, 'A')).toEqual({
+    adds: 'The only bank',
+    same_risk: [{ symbols: ['B'], why: 'Rates' }],
+    stronger: [{ symbol: 'C', why: 'No debt' }],
+  });
+  const old = { ...x, overlaps: ['A and B'], shares: [] } as unknown as comparison.Answer;
+  expect(comparison.ofOne(old, 'B')).toEqual({ adds: '', same_risk: [], stronger: [] });
+  const none = { ...x, overlaps: [{ symbols: ['A', 'MADEUP'], why: '' }] };
+  expect(comparison.usable(none, new Set(['A']), new Set()).overlaps).toEqual([]);
 });
 
 test('a job that is saved is not done again, and one of long ago is not taken up', async () => {

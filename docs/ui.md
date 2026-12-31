@@ -8,7 +8,7 @@ apps read as one: its colours, type and glass are in `theme.ts`. The frame is `L
 | Data | `usePoll`, drawn inside `Loaded` |
 | A button that waits for an answer | MUI `Button` with `loading`, and `usePost` |
 | A form | `FormDialog` with `Field`s. It stays open and says why when saving failed |
-| A table | `DataTable`: columns, rows, an empty message |
+| A table | `DataTable`: columns, rows, an empty message; `below` puts a text about a row under it, over the full width |
 | Choosing a stock by name; several to compare with | `StockPicker`; `ComparePicker`, through `MarketsAndIndex` |
 | Where a basket buys and what it is compared with | `MarketsAndIndex` |
 | Lines over time; a basket against its indexes; money against what was put in; parts of a whole | `Lines`; `GrowthLines`; `MoneyLines`; `Pie`, all in `Chart.tsx`. No other chart library |

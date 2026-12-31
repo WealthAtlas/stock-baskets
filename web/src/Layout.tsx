@@ -3,6 +3,7 @@ import {
   Dashboard,
   Settings,
   ShoppingBasket,
+  Terminal,
   type SvgIconComponent,
 } from '@mui/icons-material';
 import {
@@ -15,13 +16,15 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Snackbar,
   Toolbar,
   Typography,
   useMediaQuery,
   type Theme,
 } from '@mui/material';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
+import { usePoll, usePost, type BackupState } from './api';
 import { ambientLight, glass } from './theme';
 
 const NAV: { path: string; label: string; icon: SvgIconComponent }[] = [
@@ -43,6 +46,37 @@ const Brand = () => (
     </Typography>
   </Box>
 );
+
+/** A blank session of Claude Code, for what no page does. Only where a runner can open it. */
+function ClaudeInTerminal() {
+  const { data } = usePoll<BackupState>('/backup/state', 60_000);
+  const { busy, err, post } = usePost();
+  const [closed, setClosed] = useState<string | null>(null);
+  if (!data?.runner.on || data.runner.refused) return null;
+  return (
+    <List dense sx={{ px: 1, mt: 'auto', pb: 2 }}>
+      <ListItemButton
+        disabled={busy}
+        onClick={() => {
+          setClosed(null);
+          void post('/terminal', {});
+        }}
+        sx={{ borderRadius: 2 }}
+      >
+        <ListItemIcon sx={{ minWidth: 36 }}>
+          <Terminal />
+        </ListItemIcon>
+        <ListItemText primary="Claude in terminal" />
+      </ListItemButton>
+      <Snackbar
+        open={err != null && err !== closed}
+        message={`Claude did not open: ${err}`}
+        onClose={() => setClosed(err)}
+        autoHideDuration={8000}
+      />
+    </List>
+  );
+}
 
 /** The frame of every page, as in Wealth Atlas: a sidebar, or a bar above and below in a narrow window. */
 export function Layout({ children }: { children: ReactNode }) {
@@ -87,6 +121,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </ListItemButton>
             ))}
           </List>
+          <ClaudeInTerminal />
         </Drawer>
       ) : (
         <AppBar position="absolute" sx={{ pt: 'env(safe-area-inset-top)' }}>

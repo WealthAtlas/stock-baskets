@@ -4,7 +4,7 @@
  * for the rest.
  */
 import { Refused } from '../business/changes';
-import { db, type JobRow } from './db';
+import { db, type JobCheck, type JobRow } from './db';
 import { note } from './logs';
 import { write } from './store';
 
@@ -16,6 +16,8 @@ export interface Run {
   symbol: string;
   /** Says how far it is. */
   step: (text: string) => void;
+  /** Shows each stock with its answer, before all is saved. */
+  tell: (checks: JobCheck[]) => void;
   /** The answer of `ask`, also when an earlier run of this job got it. */
   once: <T>(key: string, ask: () => Promise<T>) => Promise<T>;
   /** Forgets one. */
@@ -36,8 +38,8 @@ const work = {
 
 /** How far Claude is with a basket, or why the last one failed. */
 export async function show(id: number) {
-  const { running = false, step = '', error = '' } = (await db.jobs.get(id)) ?? {};
-  return { running, step: running ? step : '', error };
+  const { running = false, step = '', error = '', checks = [] } = (await db.jobs.get(id)) ?? {};
+  return { running, step: running ? step : '', error, checks: running ? checks : [] };
 }
 
 export async function start(id: number, what: JobRow['what'], symbol = ''): Promise<void> {
@@ -97,6 +99,7 @@ async function run(id: number): Promise<void> {
           void db.jobs.update(id, { step: text });
           if (!/^(Read|Claude checked) /.test(text)) note('Scans', `${name}: ${text}`);
         },
+        tell: checks => void db.jobs.update(id, { checks }),
         once: async <T>(key: string, ask: () => Promise<T>) => {
           const had = await db.answers.get([id, key]);
           if (had) return had.value as T;

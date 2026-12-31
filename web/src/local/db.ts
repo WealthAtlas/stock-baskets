@@ -122,6 +122,17 @@ export interface JobRow {
   error: string;
   /** what it found is saved: it is not done again */
   saved: boolean;
+  /** each stock that Claude is asked about, as the answers come */
+  checks?: JobCheck[];
+}
+/** `symbol`: as the basket calls it, or else as the scan does. */
+export interface JobCheck {
+  symbol: string;
+  name: string;
+  done: boolean;
+  verdict: string;
+  summary: string;
+  error: string;
 }
 export type Saved = Record<string, unknown> & { at: string };
 
