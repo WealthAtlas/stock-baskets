@@ -79,7 +79,7 @@ subject: a second one gets its own file and a row here.
 | What a company does and its figures, on the page of a stock | `pages/Company`, from `company` in `local/finder` |
 | Forms | `pages/dialogs`, `StrategyDialog`, `CaseDialog`, `StockPicker` |
 | Routes; sidebar; colours and type; charts; shared pieces; the backup notice; the sync notice | `App`; `Layout`; `theme`; `Chart`; `ui`; `Backup`; `Sync` |
-| Types, calls, number formats; errors in the page, sent to the logs | `api`; `log` |
+| Types, calls, number formats; errors in the page, sent to the logs | `api`; `main` |
 
 ## Stack
 
@@ -116,12 +116,13 @@ pnpm --dir web build                # only to try a build: the published one is 
 ## Logs
 
 The Logs page is how the user finds out why something happened. A change that can fail or decide something leaves a row there.
+It is for debugging live: the last 1000 rows, in the memory of the tab, gone at a reload. A second tab does not show what the one that does the work did.
 
-- **In `local/`:** `note` in `logs.ts` with a source and a plain message that names the stock. Not inside a transaction of the database: logs are not in it.
+- **In `local/`:** `note` in `logs.ts` with a source and a plain message that names the stock.
 - **A call to an outside service:** wrap it in `logs.call`, which logs the request, the time taken, a short answer and a failure.
-- **Routes and pages:** nothing to do. Changes, failures and slow reads are logged with their answer, and errors in the page are saved too.
+- **Routes and pages:** nothing to do. Changes, failures and slow reads are logged with their answer, and errors in the page too.
 - **Levels:** `INFO` is normal, `WARNING` failed or needs a look, `ERROR` is a bug. "Problems only" shows the last two.
-- **Leave out** what repeats every minute and worked. Rows are deleted after 14 days, so no code reads them to decide anything.
+- **Leave out** what repeats every minute and worked. No code reads the rows to decide anything.
 
 ## Growth
 

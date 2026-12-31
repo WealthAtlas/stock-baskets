@@ -107,7 +107,7 @@ export async function restore(): Promise<{ at: string }> {
   if (!found) throw new Refused('There is no backup yet');
   if (!(await state()).empty) await save();
   await put(found.backup);
-  void note('Backup', `Restored the one of ${found.at}`);
+  note('Backup', `Restored the one of ${found.at}`);
   return { at: found.at };
 }
 

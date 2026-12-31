@@ -27,7 +27,7 @@ export async function sendUnitPrices(): Promise<void> {
     const { message } = e as Error;
     // tried again at the next look, and said once
     if (message !== failed)
-      void note('Prices', `The unit prices for Wealth Atlas were not saved: ${message}`, {
+      note('Prices', `The unit prices for Wealth Atlas were not saved: ${message}`, {
         level: 'WARNING',
       });
     failed = message;

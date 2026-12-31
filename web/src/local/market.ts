@@ -182,7 +182,7 @@ export class Market {
     if (!said) return follow({ ...base, error: this.errors.get(s) ?? 'not checked' }, old);
     const { good, wrong } = checked(said, r?.price ?? null, this.today);
     for (const x of wrong)
-      void note('Scans', `${s}: left out of Claude's answer: ${x}`, { level: 'WARNING' });
+      note('Scans', `${s}: left out of Claude's answer: ${x}`, { level: 'WARNING' });
     const home = (x: number | null) => (x === null ? null : x * rate);
     return follow(
       {

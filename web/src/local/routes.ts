@@ -550,13 +550,6 @@ async function showAlerts() {
   };
 }
 
-/** What went wrong in the pages themselves. */
-async function addLogs({ body }: Asked) {
-  for (const p of body as unknown as { at: string; text: string; detail: string }[])
-    await logs.note('UI', p.text.slice(0, 500), { level: 'ERROR', response: p.detail, at: p.at });
-  return ok;
-}
-
 function phrase(body: Body): string {
   const typed = text(body, 'passphrase');
   if (!typed.trim()) throw new Refused('The sync needs a passphrase');
@@ -705,14 +698,11 @@ const ROUTES: Record<string, Route> = {
 
   'GET /logs': ({ query }) =>
     logs.show({
-      day: query.get('day'),
       source: query.get('source') ?? '',
       problems: query.get('problems') === 'true',
       q: query.get('q') ?? '',
-      limit: Number(query.get('limit') ?? 500),
     }),
-  'GET /logs/:day/:id': ({ id }) => logs.row(id),
-  'POST /logs': addLogs,
+  'GET /logs/:id': ({ id }) => logs.row(id),
 
   'GET /settings': async () => ({
     settings: await claude.settings(),
@@ -821,11 +811,11 @@ export async function answer<T>(
   );
   if (!route) throw new Failed(`There is no ${method} ${address}`);
   const at = (name: string) => decodeURIComponent(asked[route.parts.indexOf(name)] ?? '');
-  const quiet = method === 'GET' || address === '/logs';
+  const quiet = method === 'GET';
   const start = performance.now();
   /** The pages read again every minute: only what failed or changed something is worth a row. */
   const log = (level: 'INFO' | 'WARNING' | 'ERROR', said: string, response?: unknown) =>
-    void logs.note(by, `${method} ${address}: ${said}`, {
+    logs.note(by, `${method} ${address}: ${said}`, {
       level,
       ms: performance.now() - start,
       request: SECRET.includes(address) ? undefined : body,

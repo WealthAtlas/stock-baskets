@@ -126,11 +126,11 @@ export const asker =
     const request = `${x.system}\n\n${x.prompt}`;
     try {
       const said = await run.once(`said ${key}`, () => askCli(run, key, x, how));
-      void note('Claude', about, { ms: performance.now() - start, request, response: said.answer });
+      note('Claude', about, { ms: performance.now() - start, request, response: said.answer });
       return said;
     } catch (e) {
       const text = `${about}: failed, ${(e as Error).message}`;
-      void note('Claude', text, { level: 'WARNING', ms: performance.now() - start, request });
+      note('Claude', text, { level: 'WARNING', ms: performance.now() - start, request });
       throw e;
     }
   };

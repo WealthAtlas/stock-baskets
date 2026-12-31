@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { addDays } from '../business/days';
+import * as logs from './logs';
 import { db } from './db';
 import { MARKETS, todayIn } from './markets';
 import { madeUp } from './madeUp';
@@ -145,6 +146,8 @@ test('a code is never in the logs or a backup', async () => {
   vi.stubGlobal('fetch', async () => new Response('{"error":"wrong"}', { status: 401 }));
   await expect(answer('POST', '/runner-code', { code: 'x-s3cret' })).rejects.toThrow('wrong');
   expect([...kept.values()].filter(x => x === 's3cret')).toHaveLength(2);
-  await vi.waitFor(async () => expect(await db.logs.count()).toBeGreaterThanOrEqual(3));
+  const logged = logs.show({ source: '', problems: false, q: '' }).rows.map(r => logs.row(r.id));
+  expect(logged.length).toBeGreaterThanOrEqual(3);
+  expect(JSON.stringify(logged)).not.toContain('s3cret');
   for (const t of db.tables) expect(JSON.stringify(await t.toArray())).not.toContain('s3cret');
 });

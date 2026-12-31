@@ -2,7 +2,7 @@ import { Alert, Button, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { BackupSection } from '../Backup';
 import { SyncSection } from '../Sync';
-import { moment, usePoll, usePost, type SettingsPage } from '../api';
+import { moment, usePoll, usePost, version, type SettingsPage } from '../api';
 import { Field, Loaded, PageHead, Section, SELECT, Status } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -193,7 +193,7 @@ export default function Settings() {
   const { data, error, reload } = usePoll<SettingsPage>('/settings', 3_600_000);
   return (
     <Stack spacing={3}>
-      <PageHead title="Settings" />
+      <PageHead title="Settings" note={`Version ${version}`} />
       <Loaded data={data} error={error}>
         {p => (
           <>

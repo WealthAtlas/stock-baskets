@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sendProblems } from './log';
 import { REPLACED } from './replaced';
 
 export interface Currency {
@@ -487,7 +486,6 @@ export interface Alerts {
 /** Answered in the page itself, from its own database: `local/routes.ts`. */
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const { answer } = await import('./local/routes');
-  void sendProblems();
   return answer<T>(method ?? (body === undefined ? 'GET' : 'POST'), path, body);
 }
 
@@ -627,6 +625,12 @@ export const moment = (iso: string) =>
     hour: '2-digit',
     minute: '2-digit',
   });
+
+/** When this build was made. With the year, which `moment` leaves out. */
+export const version = new Date(__BUILT_AT__).toLocaleString('en-GB', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
 
 /** RELIANCE.NS -> RELIANCE, VOD.L -> VOD */
 export const ticker = (symbol: string) => symbol.replace(/\.(NS|L)$/, '');

@@ -7,6 +7,7 @@ import { defineConfig } from 'vite';
 // Published at https://wealthatlas.github.io/stock-baskets/: .github/workflows/deploy.yml builds with that base.
 export default defineConfig({
   base: '/',
+  define: { __BUILT_AT__: JSON.stringify(new Date().toISOString()) },
   plugins: [react()],
   resolve: {
     alias: {

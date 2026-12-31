@@ -27,8 +27,8 @@ If both have changed at once, both ask which copy to keep; the changes of the ot
 ## Your data
 
 It is in this browser. A backup is written to `~/Library/Application Support/wealth-runner/backups/stock-baskets/` within a minute of each change: the last 10, and the last of each of 30 days.
-An empty browser offers the last one, and Settings can bring it back. For an older one, copy its file there under a name with a later time (`2026-12-31T09-00-00.000Z.json`), then restore. The Logs page shows what the app did in the
-last 14 days, and why something failed.
+An empty browser offers the last one, and Settings can bring it back. For an older one, copy its file there under a name with a later time (`2026-12-31T09-00-00.000Z.json`), then restore. The Logs page shows what the app did
+since the page was loaded, and why something failed. Logs are not saved: keep the page open to catch a problem.
 
 ## Work with Claude
 

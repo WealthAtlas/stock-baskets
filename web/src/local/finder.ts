@@ -464,9 +464,9 @@ const UNKNOWN = { now: null, after: null };
 function tell(market: Market) {
   const { name } = market.basket;
   for (const [s, why] of market.foreign)
-    void note('Scans', `${name}: ${s} left out, not for this basket: ${why}`);
+    note('Scans', `${name}: ${s} left out, not for this basket: ${why}`);
   for (const [s, o] of market.answers)
-    void note('Scans', `${name}: Claude on ${s}, ${o.verdict}: ${o.summary}`);
+    note('Scans', `${name}: Claude on ${s}, ${o.verdict}: ${o.summary}`);
 }
 
 // --- the jobs
@@ -525,7 +525,7 @@ export async function scan(run: Run): Promise<void> {
     });
   });
   tell(market);
-  void note('Scans', `${b.name}: scan finished, ${picks.length} new stocks picked`);
+  note('Scans', `${b.name}: scan finished, ${picks.length} new stocks picked`);
   run.step('Fetching the prices of what is followed');
   await refresh(b.id);
   await db.scans.update(scanId, { 'scan.volatility': await volatilityOf(market) } as object);
@@ -669,7 +669,7 @@ export async function analyze(run: Run): Promise<void> {
   await store.write(() =>
     db.analyses.update(analysisId, { 'analysis.volatility': volatility } as object)
   );
-  void note('Scans', `${b.name}: analysis finished`);
+  note('Scans', `${b.name}: analysis finished`);
 }
 
 /** Only the check of one stock of the basket, with today's news and price. */

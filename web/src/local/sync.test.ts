@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { newCase } from '../business/case';
 import { put } from './backup';
 import { db, KEPT, OF_JOB } from './db';
+import * as logs from './logs';
 import { madeUp } from './madeUp';
 import { runner } from './net';
 import { refresh } from './prices';
@@ -284,5 +285,7 @@ test('an empty device is no start, and secrets stay out of the logs', async () =
   await expect(answer('POST', '/sync/link', { key: 'key-1', passphrase: 'no' })).rejects.toThrow(
     'passphrase is not the right one'
   );
-  expect(JSON.stringify(await db.logs.toArray())).not.toContain(PASS);
+  const logged = logs.show({ source: '', problems: false, q: '' }).rows.map(r => logs.row(r.id));
+  expect(logged.length).toBeGreaterThan(0);
+  expect(JSON.stringify(logged)).not.toContain(PASS);
 });

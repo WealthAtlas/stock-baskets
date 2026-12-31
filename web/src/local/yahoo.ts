@@ -300,7 +300,7 @@ export async function candidates(
       });
       for (const q of said.quoteResponse.result) quotes.set(q.symbol, q);
     } catch (e) {
-      void note('Yahoo', `no quotes: ${(e as Error).message}`, { level: 'WARNING' });
+      note('Yahoo', `no quotes: ${(e as Error).message}`, { level: 'WARNING' });
     }
   let ready = 0;
   const one = async (symbol: string): Promise<Company | null> => {
@@ -319,7 +319,7 @@ export async function candidates(
       return { symbol, figures, closes, turnover, min_turnover: m.min_turnover };
     } catch (e) {
       // one stock must not lose the others
-      void note('Yahoo', `no figures for ${symbol}: ${(e as Error).message}`);
+      note('Yahoo', `no figures for ${symbol}: ${(e as Error).message}`);
       return null;
     } finally {
       done(++ready);

@@ -46,7 +46,7 @@ export async function check(now = Date.now()): Promise<void> {
       if (due(placesOf(b), last.get(b.id) ?? null, now)) await look(b, now);
     } catch (e) {
       const response = (e as Error).stack;
-      void note('Alerts', `${b.name} was not looked at for alerts`, { level: 'ERROR', response });
+      note('Alerts', `${b.name} was not looked at for alerts`, { level: 'ERROR', response });
     }
 }
 
@@ -91,7 +91,7 @@ export async function look(b: store.Basket, now: number): Promise<void> {
   await store.saveAlerts(b.id, x, today, new Date(now).toISOString());
   if (x.fresh.length) {
     const said = x.fresh.map(a => `${a.symbol} ${a.cause}`).join(', ');
-    void note('Alerts', `${b.name}: ${x.fresh.length} new: ${said}`);
+    note('Alerts', `${b.name}: ${x.fresh.length} new: ${said}`);
   }
 }
 

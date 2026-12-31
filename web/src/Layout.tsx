@@ -24,7 +24,7 @@ import { Link, useLocation } from 'react-router';
 import { ambientLight, glass } from './theme';
 
 const NAV: { path: string; label: string; icon: SvgIconComponent }[] = [
-  { path: '/', label: 'Dashboard', icon: Dashboard },
+  { path: '/dashboard', label: 'Dashboard', icon: Dashboard },
   { path: '/baskets', label: 'Baskets', icon: ShoppingBasket },
   { path: '/alerts', label: 'Alerts', icon: Notifications },
   { path: '/logs', label: 'Logs', icon: Article },
@@ -37,7 +37,7 @@ const BOTTOM = 64;
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const wide = useMediaQuery<Theme>(t => t.breakpoints.up('md'));
-  const current = NAV.find(x => x.path !== '/' && pathname.startsWith(x.path))?.path ?? '/';
+  const current = NAV.find(x => pathname.startsWith(x.path))?.path ?? NAV[0].path;
   return (
     <Box sx={[{ display: 'flex', height: '100dvh' }, ambientLight]}>
       {wide && (

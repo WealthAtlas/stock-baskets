@@ -1,7 +1,7 @@
 import '@fontsource-variable/manrope';
 import { Button, CssBaseline, ThemeProvider, Typography, useMediaQuery } from '@mui/material';
 import { useMemo } from 'react';
-import { BrowserRouter, Link, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { BackupNotice } from './Backup';
 import { Layout } from './Layout';
 import Alerts from './pages/Alerts';
@@ -25,7 +25,8 @@ export default function App() {
           <BackupNotice />
           <SyncNotice />
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/baskets" element={<Baskets />} />
             <Route path="/baskets/:id" element={<BasketPage tab="now" />} />
             <Route path="/baskets/:id/results" element={<BasketPage tab="results" />} />
@@ -40,7 +41,7 @@ export default function App() {
               element={
                 <Typography>
                   There is no such page.{' '}
-                  <Button component={Link} to="/">
+                  <Button component={Link} to="/dashboard">
                     Dashboard
                   </Button>
                 </Typography>

@@ -73,7 +73,7 @@ export async function search(home: Market, typed: string, codes: string[], most 
     }
   if (problem && !lists.length) throw problem;
   if (problem)
-    void note('Yahoo', `A list of stocks is missing: ${String(problem)}`, { level: 'WARNING' });
+    note('Yahoo', `A list of stocks is missing: ${String(problem)}`, { level: 'WARNING' });
   // in turn from each market: every list has its largest company first
   const longest = Math.max(0, ...lists.map(x => x.length));
   const mixed = Array.from({ length: longest }, (_, i) =>

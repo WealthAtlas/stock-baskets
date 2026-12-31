@@ -1,11 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import { logProblem, sendProblems } from './log';
+import { note } from './local/logs';
 
 const broken = (text: string, e: unknown) => {
-  logProblem(text, e instanceof Error ? e.stack : String(e));
-  void sendProblems();
+  note('UI', text, { level: 'ERROR', response: e instanceof Error ? e.stack : String(e) });
 };
 window.addEventListener('error', e => broken(e.message, e.error));
 window.addEventListener('unhandledrejection', e =>

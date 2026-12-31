@@ -95,7 +95,7 @@ async function run(id: number): Promise<void> {
         symbol: job.symbol,
         step: text => {
           void db.jobs.update(id, { step: text });
-          if (!/^(Read|Claude checked) /.test(text)) void note('Scans', `${name}: ${text}`);
+          if (!/^(Read|Claude checked) /.test(text)) note('Scans', `${name}: ${text}`);
         },
         once: async <T>(key: string, ask: () => Promise<T>) => {
           const had = await db.answers.get([id, key]);
@@ -109,7 +109,7 @@ async function run(id: number): Promise<void> {
     }
   } catch (e) {
     error = (e as Error).message || String(e);
-    void note('Scans', `${name}: ${error}`, { level: 'ERROR', response: (e as Error).stack });
+    note('Scans', `${name}: ${error}`, { level: 'ERROR', response: (e as Error).stack });
   }
   await db.answers.where('basket_id').equals(id).delete();
   await db.jobs.update(id, { running: false, error });

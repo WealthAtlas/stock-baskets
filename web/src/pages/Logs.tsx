@@ -1,11 +1,8 @@
 import {
   Box,
-  Button,
   ButtonBase,
   Card,
   FormControlLabel,
-  MenuItem,
-  Select,
   Stack,
   Switch,
   Table,
@@ -19,7 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Fragment, useState } from 'react';
-import { day as dayText, usePoll } from '../api';
+import { usePoll } from '../api';
 import { Loaded, PageHead } from '../ui';
 
 interface Row {
@@ -34,19 +31,12 @@ interface Row {
 }
 
 interface Data {
-  days: string[];
   sources: string[];
-  total: number;
   rows: Row[];
 }
 
-const PAGE = 500;
 const levelColor = (level: string) =>
-  level === 'WARNING'
-    ? 'warning.main'
-    : level === 'ERROR' || level === 'CRITICAL'
-      ? 'error.main'
-      : undefined;
+  level === 'WARNING' ? 'warning.main' : level === 'ERROR' ? 'error.main' : undefined;
 
 const took = (ms: number | null) =>
   // eslint-disable-next-line no-restricted-properties -- seconds: no shared format has them
@@ -87,9 +77,9 @@ function Body({ title, text }: { title: string; text: string | null }) {
   );
 }
 
-function Details({ day, id }: { day: string; id: number }) {
+function Details({ id }: { id: number }) {
   const { data, error } = usePoll<{ request: string | null; response: string | null }>(
-    `/logs/${day}/${id}`,
+    `/logs/${id}`,
     3_600_000 // a row never changes
   );
   return (
@@ -105,40 +95,19 @@ function Details({ day, id }: { day: string; id: number }) {
 }
 
 export default function Logs() {
-  const [picked, setPicked] = useState(''); // '' = today, also after midnight
   const [source, setSource] = useState('');
   const [problems, setProblems] = useState(false);
   const [q, setQ] = useState('');
-  const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState<number | null>(null);
-  const query = new URLSearchParams({ source, problems: String(problems), q, limit: `${limit}` });
-  if (picked) query.set('day', picked);
-  const { data, error } = usePoll<Data>(`/logs?${query}`, 3000);
-  const day = picked || data?.days[0] || '';
+  const query = new URLSearchParams({ source, problems: String(problems), q });
+  const { data, error } = usePoll<Data>(`/logs?${query}`, 1000);
   return (
     <Stack spacing={3}>
       <PageHead
         title="Logs"
-        note="What the pages, the scans, the price scripts, Yahoo and Claude did, newest first. Click a line with ▸ for its request and response. Kept for 14 days."
+        note="What the pages, the scans, the price scripts, Yahoo and Claude did, newest first. Click a line with ▸ for its request and response. Only of this tab, and only until it is loaded again: the background work is in the tab that was opened first."
       />
       <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" alignItems="center">
-        <Select
-          size="small"
-          value={picked}
-          displayEmpty
-          onChange={e => {
-            setPicked(e.target.value);
-            setOpen(null);
-          }}
-          inputProps={{ 'aria-label': 'Day' }}
-        >
-          <MenuItem value="">Today</MenuItem>
-          {data?.days.slice(1).map(d => (
-            <MenuItem key={d} value={d}>
-              {dayText(d)}
-            </MenuItem>
-          ))}
-        </Select>
         <ToggleButtonGroup
           size="small"
           exclusive
@@ -221,7 +190,7 @@ export default function Logs() {
                       {open === r.id && (
                         <TableRow>
                           <TableCell colSpan={4}>
-                            <Details day={day} id={r.id} />
+                            <Details id={r.id} />
                           </TableCell>
                         </TableRow>
                       )}
@@ -235,11 +204,6 @@ export default function Logs() {
                 </Typography>
               )}
             </Card>
-            {data.total > data.rows.length && (
-              <Button onClick={() => setLimit(limit + PAGE)}>
-                Load older ({data.total - data.rows.length} more)
-              </Button>
-            )}
           </>
         )}
       </Loaded>

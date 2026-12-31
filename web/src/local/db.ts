@@ -109,18 +109,6 @@ export interface NewsRow {
   error: string;
   tries: number;
 }
-export interface LogRow {
-  id: number;
-  /** on this Mac */
-  day: Day;
-  at: string;
-  level: 'INFO' | 'WARNING' | 'ERROR';
-  source: string;
-  text: string;
-  ms: number | null;
-  request: string | null;
-  response: string | null;
-}
 /** What Claude does for a basket, one at a time: see jobs.ts. */
 export interface JobRow {
   basket_id: number;
@@ -167,8 +155,6 @@ class Baskets extends Dexie {
   jobs!: Table<JobRow, number>;
   /** not in a backup: what a job got from outside so far, so that it can go on after the page was closed */
   answers!: Table<{ basket_id: number; key: string; value: unknown }, [number, string]>;
-  /** not in a backup */
-  logs!: EntityTable<LogRow, 'id'>;
 
   constructor() {
     super('stock-baskets');
@@ -194,6 +180,7 @@ class Baskets extends Dexie {
       logs: '++id, day',
     });
     this.version(2).stores({ jobs: 'basket_id', answers: '[basket_id+key], basket_id' });
+    this.version(3).stores({ logs: null }); // they are in memory now
   }
 }
 

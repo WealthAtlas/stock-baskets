@@ -123,7 +123,7 @@ async function replace(copy: Copy, check: () => void): Promise<void> {
 }
 
 const say = (level: 'INFO' | 'WARNING') => (text: string, error?: unknown) =>
-  void note('Sync', error instanceof Error ? `${text} ${error.message}` : text, { level });
+  note('Sync', error instanceof Error ? `${text} ${error.message}` : text, { level });
 
 export const sync = createSync<Copy>({
   // Wealth Atlas is at the same origin, with "sync."
