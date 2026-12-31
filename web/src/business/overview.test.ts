@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addDays } from './days';
 import type { Closes, Event, Kind } from './growth';
 import {
   assets,
@@ -9,6 +10,7 @@ import {
   slices,
   stockChart,
   summary,
+  track,
 } from './overview';
 
 const [MON, TUE, WED] = ['2026-03-02', '2026-03-03', '2026-03-04'];
@@ -39,13 +41,14 @@ describe('the head of a basket', () => {
     // as_of: the oldest price behind it
     expect(s).toMatchObject({ value: 1300, units: 10, since: MON, as_of: MON });
     expect(s.growth).toBeCloseTo(30, 9);
-    expect(s.index_growth.I).toBeCloseTo(10, 9);
+    expect(s.index_growth.I.growth).toBeCloseTo(10, 9);
+    expect(s.index_growth.I.ahead).toBeCloseTo(20, 9);
   });
 
   it('is unknown when a price is missing', () => {
     const s = summary(EVENTS, ONLY_A, closes({ I: {} }), WED);
     expect(s).toMatchObject({ value: null, growth: null, gain: null, as_of: null });
-    expect(s.index_growth).toEqual({ I: null });
+    expect(s.index_growth).toEqual({ I: { growth: null, ahead: null } });
     const { rows, cash } = assets(EVENTS, ONLY_A, WED);
     expect([...rows.map(r => r.share), cash.share]).toEqual([null, null, null]);
   });
@@ -182,4 +185,35 @@ describe('the chart', () => {
       [1150, 850],
     ]);
   });
+});
+
+it('says how it did lately against the index, and the worst fall', () => {
+  const row = (day: string, basket: number | null, i: number | null) => ({
+    day,
+    basket,
+    indexes: { I: i },
+    value: null,
+    capital: 0,
+  });
+  const rows = [
+    row(addDays(WED, -40), 99, 100),
+    row(addDays(WED, -31), 120, 80),
+    row(addDays(WED, -20), 90, 88),
+    row(WED, 108, 96),
+  ];
+  const [mine, index] = track(rows, ['I']);
+  expect(mine.growth[0]).toBeCloseTo(-10, 9); // from the last close 30 days ago or before
+  expect(mine.growth[1]).toBeNull(); // there were no 90 days
+  expect(mine.growth[2]).toBeCloseTo(8, 9);
+  expect(mine.worst_fall).toBeCloseTo(-25, 9);
+  expect(index.worst_fall).toBeCloseTo(-20, 9);
+  expect(index.ahead[0]).toBeCloseTo(-30, 9);
+  expect(index.ahead[1]).toBeNull();
+  expect(index.ahead[2]).toBeCloseTo(12, 9);
+  const gap = [rows[0], row(addDays(WED, -31), null, 80), rows[3]];
+  expect(track(gap, [])[0]).toMatchObject({
+    worst_fall: null,
+    growth: [null, null, expect.any(Number)],
+  });
+  expect(track([], ['I'])).toEqual([]);
 });

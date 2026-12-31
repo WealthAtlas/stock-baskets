@@ -1,6 +1,6 @@
 import { Button, Grid, Link as MuiLink, Typography } from '@mui/material';
 import { Link } from 'react-router';
-import { money, pct, points, qty, ticker, whole, type Basket } from '../api';
+import { against, money, pct, points, qty, ticker, whole, type Basket, type Track } from '../api';
 import { GrowthLines, MoneyLines, Pie } from '../Chart';
 import { DataTable, Empty, Section, signColor, StatStrip } from '../ui';
 
@@ -60,6 +60,55 @@ export default function Results({ b, onCapital }: { b: Basket; onCapital: () => 
             />
           </Section>
         </Grid>
+      </Grid>
+      <Section title="Lately, and the worst fall">
+        <DataTable
+          rows={b.track}
+          rowKey={t => t.symbol}
+          empty="Appears with the first capital."
+          columns={[
+            {
+              head: 'Growth',
+              bold: true,
+              cell: t => b.indexes.find(i => i.symbol === t.symbol)?.name ?? b.name,
+            },
+            ...['Last 30 days', 'Last 90 days', 'Since the start'].map((head, i) => ({
+              head,
+              num: true,
+              cell: (t: Track) => (
+                <>
+                  {pct(t.growth[i])}
+                  <Typography variant="caption" component="div" color="text.secondary">
+                    {against(t.ahead[i])}
+                  </Typography>
+                </>
+              ),
+            })),
+            { head: 'Worst fall', num: true, cell: t => pct(t.worst_fall) },
+          ]}
+        />
+        <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>
+          The worst fall is from the highest close to the lowest after it, since the start. Cash in
+          the basket makes it smaller, and growth too.
+        </Typography>
+      </Section>
+      <Grid container spacing={3}>
+        {(
+          [
+            ['By sector', b.by_sector],
+            ['By currency of the market', b.by_currency],
+          ] as const
+        ).map(([title, slices]) => (
+          <Grid key={title} size={{ xs: 12, md: 6 }}>
+            <Section title={title} padded>
+              <Pie
+                slices={slices}
+                currency={b.currency}
+                empty="Appears once the basket has capital."
+              />
+            </Section>
+          </Grid>
+        ))}
       </Grid>
       <Section title="What each stock contributed">
         <DataTable

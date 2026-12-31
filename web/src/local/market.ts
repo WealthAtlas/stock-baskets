@@ -4,7 +4,7 @@ import type * as holding from '../advisor/holding';
 import type * as opinion from '../advisor/opinion';
 import { COUNTS, words, type Strategy } from '../advisor/strategy';
 import { checked, follow, newCase, reached, type Case, type Levels } from '../business/case';
-import type { Day } from '../business/days';
+import { isDay, type Day } from '../business/days';
 import * as overview from '../business/overview';
 import { priceLevels, returns, score, usual, type Row } from '../business/ranking';
 import { note } from './logs';
@@ -170,8 +170,10 @@ export class Market {
     const old = this.cases.get(s) ?? null;
     const size = this.shares.get(s);
     const rate = this.rate(s);
+    const results = this.found.get(s)?.figures.results_expected as Day | null | undefined;
     const base = newCase(this.today, {
       sector: this.sector(s),
+      results: results && isDay(results) ? results : null,
       score: r?.score ?? null,
       scores: { ...r?.scores },
       currency: this.exchange(s).code,

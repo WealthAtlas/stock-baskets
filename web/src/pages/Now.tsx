@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Link as MuiLink, Stack, Typography } from '@mui/material';
 import { Link } from 'react-router';
 import {
+  against,
   day,
   moment,
   money,
@@ -49,6 +50,22 @@ export function Level({
         </Typography>
       )}
     </>
+  );
+}
+
+/** The day of Claude's check, and whether it is too old to buy on. */
+function CheckedOn({ x, next }: { x: NowLine; next?: string }) {
+  if (!x.case) return null;
+  return (
+    <Typography
+      variant="caption"
+      component="div"
+      color={x.check_old ? 'warning.main' : 'text.secondary'}
+    >
+      {day(x.case.day)}
+      {x.check_old && ', too old to buy on'}
+      {next && `. Next results ${day(next)}`}
+    </Typography>
   );
 }
 
@@ -114,7 +131,12 @@ export default function Now({
   onCapital: () => void;
 }) {
   const { busy, err, post } = usePost();
-  const { lines, at_risk, no_sell_price } = b.now;
+  const { lines, at_risk, no_sell_price, past_sell_price } = b.now;
+  const names = (some: string[]) => some.map(ticker).join(', ');
+  const leftOut = [
+    past_sell_price.length && `${names(past_sell_price)}: already under it`,
+    no_sell_price.length && `${names(no_sell_price)}: no sell price`,
+  ].filter(Boolean);
   const todo = lines.filter(x => TO_DO.includes(x.verdict));
   const held = lines.filter(x => x.held);
   const followed = lines.filter(x => !x.held);
@@ -194,6 +216,89 @@ export default function Now({
         </Alert>
       )}
       {err && <Alert severity="error">{err}</Alert>}
+      <Section title={todo.length ? `To do: ${todo.length}` : 'To do'}>
+        <DataTable
+          rows={todo}
+          rowKey={x => x.symbol}
+          empty={
+            lines.length
+              ? 'Nothing to do today. Prices and review days are looked at all the time.'
+              : 'Nothing is held or followed yet. Find stocks for this basket, or add one below.'
+          }
+          columns={[
+            { head: 'Do', bold: true, cell: x => VERDICT[x.verdict] },
+            stock,
+            {
+              head: 'Quantity',
+              num: true,
+              cell: x => (
+                <>
+                  <b>{qty(x.quantity)}</b>
+                  <br />
+                  {x.amount != null && money(x.amount, b.currency)}
+                </>
+              ),
+            },
+            {
+              head: 'Price',
+              num: true,
+              cell: x => (
+                <>
+                  {money(x.price, b.currency)}
+                  <Typography
+                    variant="caption"
+                    component="div"
+                    color="text.secondary"
+                    sx={{ whiteSpace: 'nowrap' }}
+                  >
+                    {x.case?.sell_below == null
+                      ? 'no sell price'
+                      : `sell under ${money(x.case.sell_below, b.currency)}`}
+                  </Typography>
+                </>
+              ),
+            },
+            {
+              head: 'Share',
+              num: true,
+              cell: x => (
+                <Box sx={{ whiteSpace: 'nowrap' }}>
+                  {share(x.share_now)}
+                  {x.quantity != null && ` → ${share(x.share_after)}`}
+                  <Typography variant="caption" component="div" color="text.secondary">
+                    wanted {share(x.case?.share)}
+                  </Typography>
+                </Box>
+              ),
+            },
+            {
+              head: "Why, and Claude's check",
+              cell: x => (
+                <Box sx={{ minWidth: 240 }}>
+                  {x.reason !== x.case?.summary && (
+                    <Typography variant="body2">{x.reason}</Typography>
+                  )}
+                  <Check o={x.case} error={x.case?.error} />
+                  <CheckedOn
+                    x={x}
+                    next={x.case?.results && x.case.results >= b.today ? x.case.results : undefined}
+                  />
+                </Box>
+              ),
+            },
+            {
+              head: 'Next',
+              cell: x => (
+                <Stack alignItems="flex-start">
+                  {x.verdict === 'look' && ask(x)}
+                  {x.held && x.verdict !== 'more' && record(x, 'sell')}
+                  {(x.verdict === 'buy' || x.verdict === 'more') && record(x, 'buy')}
+                </Stack>
+              ),
+            },
+          ]}
+        />
+      </Section>
       <StatRow
         stats={[
           {
@@ -202,7 +307,11 @@ export default function Now({
             color: signColor(b.growth),
             note: b.since ? `since ${day(b.since)}` : 'no capital yet',
           },
-          ...b.indexes.map(i => ({ label: `${i.name}, same time`, value: pct(i.growth) })),
+          ...b.indexes.map(i => ({
+            label: `${i.name}, same time`,
+            value: pct(i.growth),
+            note: against(i.ahead),
+          })),
           { label: 'Value', value: whole(b.value, b.currency) },
           {
             label: 'Cash to invest',
@@ -212,8 +321,8 @@ export default function Now({
           {
             label: 'Lost if all fall to their sell price',
             value: share(at_risk),
-            note: no_sell_price.length
-              ? `without ${no_sell_price.map(ticker).join(', ')}: no sell price`
+            note: leftOut.length
+              ? `without ${leftOut.join('; ')}`
               : 'of the basket. A sudden fall can cost more',
           },
         ]}
@@ -272,56 +381,6 @@ export default function Now({
           </Typography>
         </Stack>
       </Section>
-      <Section title={todo.length ? `To do: ${todo.length}` : 'To do'}>
-        <DataTable
-          rows={todo}
-          rowKey={x => x.symbol}
-          empty={
-            lines.length
-              ? 'Nothing to do today. Prices and review days are looked at all the time.'
-              : 'Nothing is held or followed yet. Find stocks for this basket, or add one below.'
-          }
-          columns={[
-            { head: 'Do', bold: true, cell: x => VERDICT[x.verdict] },
-            stock,
-            {
-              head: 'Quantity',
-              num: true,
-              cell: x => (
-                <>
-                  <b>{qty(x.quantity)}</b>
-                  <br />
-                  {x.amount != null && money(x.amount, b.currency)}
-                </>
-              ),
-            },
-            { head: 'Why', cell: x => <Box sx={{ minWidth: 200, maxWidth: 360 }}>{x.reason}</Box> },
-            {
-              head: "Claude's check",
-              cell: x => (
-                <>
-                  <Check o={x.case} error={x.case?.error} />
-                  {x.case && (
-                    <Typography variant="caption" color="text.secondary">
-                      {day(x.case.day)}
-                    </Typography>
-                  )}
-                </>
-              ),
-            },
-            {
-              head: 'Next',
-              cell: x => (
-                <Stack alignItems="flex-start">
-                  {x.verdict === 'look' && ask(x)}
-                  {x.held && x.verdict !== 'more' && record(x, 'sell')}
-                  {(x.verdict === 'buy' || x.verdict === 'more') && record(x, 'buy')}
-                </Stack>
-              ),
-            },
-          ]}
-        />
-      </Section>
       <Section title="Scorecard: what you hold">
         <DataTable
           rows={held}
@@ -348,11 +407,7 @@ export default function Now({
               cell: x => (
                 <>
                   {CHECK[x.case?.verdict ?? ''] || 'Not checked yet'}
-                  {x.case && (
-                    <Typography variant="caption" component="div" color="text.secondary">
-                      {day(x.case.day)}
-                    </Typography>
-                  )}
+                  <CheckedOn x={x} />
                 </>
               ),
             },

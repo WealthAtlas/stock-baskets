@@ -70,6 +70,31 @@ test('each cause is told once', async () => {
   expect((await store.alerts(1)).map(x => x.gone)).toEqual([TODAY]);
 });
 
+test('a sell price is shown on the Mac once, and only when that is allowed', async () => {
+  const shown = vi.fn();
+  const made = (permission: string) =>
+    vi.stubGlobal(
+      'Notification',
+      Object.assign(
+        function (title: string, x: { body: string }) {
+          shown(title, x.body);
+        },
+        { permission }
+      )
+    );
+  await price(79);
+  made('granted');
+  await look();
+  await look();
+  expect(shown.mock.calls).toEqual([['Movers', 'A: It is under its sell price']]);
+  await db.alerts.clear();
+  made('default');
+  await look();
+  expect(await told()).toHaveLength(1);
+  expect(shown).toHaveBeenCalledTimes(1);
+  vi.unstubAllGlobals();
+});
+
 test('no price sets off nothing and ends nothing, and a split is no crash', async () => {
   await price(50, { [TODAY]: 2 });
   await look();

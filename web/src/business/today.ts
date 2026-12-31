@@ -3,7 +3,7 @@ import { shown, type Case } from './case';
 import { addDays, countUntil, inOrder, type Day } from './days';
 import { TINY, type Closes, type Event } from './growth';
 import { assets, summary } from './overview';
-import { decide, TO_DO, type Bounds, type Plan, type Stock } from './plan';
+import { decide, isStale, TO_DO, type Bounds, type Plan, type Stock } from './plan';
 
 /** A price from this many days before is not acted on: longer than a weekend with holidays. */
 const OLD = 5;
@@ -59,6 +59,10 @@ export function planOf(b: Basket, today: Day): Plan {
     const days = inOrder(prices?.keys() ?? []);
     const last = days[countUntil(days, today) - 1];
     const x = mine.get(symbol);
+    const then = c ? days[countUntil(days, c.day) - 1] : undefined;
+    const ratio = b.events
+      .filter(e => e.kind === 'split' && e.symbol === symbol && then! < e.day && e.day <= last)
+      .reduce((r, e) => r * e.quantity, 1);
     stocks.push({
       symbol,
       name,
@@ -68,6 +72,7 @@ export function planOf(b: Basket, today: Day): Plan {
       price: prices?.get(last) ?? null,
       old: last !== undefined && last < addDays(today, -OLD),
       since: since.get(symbol) ?? null,
+      checked_price: then === undefined ? null : prices!.get(then)! / ratio,
       case: c,
     });
   }
@@ -82,10 +87,11 @@ export function now(b: Basket, today: Day) {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- they are for the alerts
     lines: made.lines.map(({ causes, price_known, ...x }) => {
       const c = b.cases.get(x.symbol);
-      return { ...x, case: c ? shown(c) : null };
+      return { ...x, case: c ? shown(c) : null, check_old: Boolean(c && isStale(c, today)) };
     }),
     to_do: made.lines.filter(x => TO_DO.includes(x.verdict)).length,
     at_risk: made.at_risk,
     no_sell_price: made.no_sell_price,
+    past_sell_price: made.past_sell_price,
   };
 }

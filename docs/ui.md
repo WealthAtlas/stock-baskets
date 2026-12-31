@@ -23,7 +23,7 @@ apps read as one: its colours, type and glass are in `theme.ts`. The frame is `L
 - **No page works out a figure.** It comes from `business/`, through a route.
 - **Green and red mean gain and loss only**, through `signColor`. Colours come from the theme, so that light and dark both work. A plus, minus or word says the same.
 - **Sizes** are 12, 14, 16, 20, 24, 32 and 40 px, through the theme's variants. Gaps are multiples of 8 px.
-- **One figure leads each page**, and the charts come before the tables. Glass is for bars and the strip of figures; cards, tables and forms are solid.
+- **One figure leads each page**, and the charts come before the tables. Only "What to do" starts with its list. Glass is for bars and the strip of figures; cards, tables and forms are solid.
 - **Formats:** `money`, `whole` (a computed total, without decimals), `compact` (a chart's axis and a market cap only), `pct` (a change), `share` (a part), `times` (a multiple), `qty`, `day`, `moment`. Unknown is `—`, never 0. Rupees are written 1,24,300.
 - **Buttons:** one `contained` per view, for the main action. The label is the verb and what happens: "Save buy", not "OK". Only deleting asks "are you sure".
 - **Every page** has a loading bar, keeps the last data when a refresh fails, and says what to do when it is empty.

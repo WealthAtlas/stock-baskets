@@ -19,7 +19,7 @@ const GONE: Partial<Case> = {
   sources: ['https://a.b/c'],
 };
 
-const base = { value: null, growth: null, old: false, since: null };
+const base = { value: null, growth: null, old: false, since: null, checked_price: null };
 const caseOf = (symbol: string, more: Partial<Case>) =>
   newCase(TODAY, {
     verdict: 'stands',
@@ -136,6 +136,37 @@ describe('buying', () => {
   });
 });
 
+describe('a check before buying', () => {
+  const daysAgo = (n: number) => ({ day: addDays(TODAY, -n) });
+
+  it('has to be of the last 14 days, and takes nothing from the others until then', () => {
+    const one = (n: number, more: Partial<Case> = {}) =>
+      make([fresh('A', { ...daysAgo(n), ...more })], 10_000, 10_000).by.A;
+    expect(one(14).verdict).toBe('buy');
+    expect(one(15)).toMatchObject({ verdict: 'look', amount: null, causes: [] });
+    expect(one(15).reason).toContain('14 Dec 2026');
+    expect(one(15, { buy_at: 10 }).causes).toHaveLength(1); // its price has come
+    expect(one(15, { buy_at: 9 }).verdict).toBe('wait');
+    const held15 = make([held('A', 1000, { share: 15, ...daysAgo(15) })], 9000, 10_000).by.A;
+    expect(held15).toMatchObject({ verdict: 'look', amount: null, share_after: 10 });
+    const old = fresh('OLD', { share: 20, ...daysAgo(15) });
+    const { by } = make([old, fresh('NEW', { share: 10 })], 1500, 10_000);
+    expect(by.NEW.amount).toBe(1000);
+    expect(by.OLD).toMatchObject({ verdict: 'wait', reason: 'Too little cash for it now' });
+  });
+
+  it('comes before buying more of what only fell', () => {
+    const at = (checked_price: number | null, share: number) =>
+      make([{ ...held('A', 700, { share }), checked_price }], 9300, 10_000).by.A;
+    expect(at(10, 10).verdict).toBe('more'); // it was under its share at the check too
+    expect(at(11, 10).verdict).toBe('more');
+    expect(at(11.5, 10)).toMatchObject({ verdict: 'look', amount: null, causes: [] });
+    expect(at(11.5, 15).verdict).toBe('more');
+    expect(at(9, 10).verdict).toBe('more');
+    expect(at(null, 10).verdict).toBe('more');
+  });
+});
+
 describe('selling', () => {
   it('is said only for a broken reason with a source; the rest is to look at', () => {
     const { plan, by } = make(
@@ -218,6 +249,14 @@ describe('what is unknown', () => {
     expect(plan.at_risk).toBeCloseTo(2, 9);
     expect(plan.no_sell_price).toEqual(['B']);
     expect(make([held('B', 1000)], 9000, 10_000).plan.at_risk).toBeNull();
+    const fell = make(
+      [held('A', 2000, { sell_below: 9 }), held('F', 1000, { sell_below: 10 })],
+      7000,
+      10_000
+    );
+    expect(fell.by.F.at_risk).toBeNull();
+    expect(fell.plan).toMatchObject({ no_sell_price: [], past_sell_price: ['F'] });
+    expect(fell.plan.at_risk).toBeCloseTo(2, 9);
   });
 });
 
@@ -251,6 +290,31 @@ describe('a basket as it is saved', () => {
   it('follows a stock that was sold only when it was looked at again', () => {
     expect(lines([], TODAY)).toEqual([]);
     expect(lines([], TODAY, '2026-12-11')).toHaveLength(1);
+  });
+
+  it('compares with the price on the day of the check, also after a split', () => {
+    const split = { ...ev(5, '2026-12-28', 'buy'), kind: 'split' as const, quantity: 2 };
+    const verdict = (then: number) =>
+      planOf(
+        {
+          events: [ev(1, '2026-12-01', 'money_in', 1000), ev(2, '2026-12-01', 'buy', 100), split],
+          closes: new Map([
+            [
+              'A',
+              new Map([
+                ['2026-12-20', then],
+                [TODAY, 3],
+              ]),
+            ],
+          ]),
+          names: new Map([['A', 'A plc']]),
+          cases: new Map([['A', newCase('2026-12-21', { verdict: 'stands', share: 10 })]]),
+          bounds: BOUNDS,
+        },
+        TODAY
+      ).lines[0].verdict;
+    expect(verdict(6)).toBe('more'); // 3 in today's shares: it did not fall
+    expect(verdict(10)).toBe('look');
   });
 
   it('counts the days since it was bought again', () => {

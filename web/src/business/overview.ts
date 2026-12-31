@@ -1,5 +1,5 @@
 /** What the pages show of a basket: every figure they draw is worked out here. Growth is in percent. */
-import { countUntil, inOrder, type Day } from './days';
+import { addDays, countUntil, inOrder, type Day } from './days';
 import {
   cash,
   change,
@@ -18,6 +18,7 @@ import {
 /** A price this many times the one before, or the inverse: rather a missing split than a real move. */
 const JUMP = 1.7;
 
+const less = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
 const pct = (x: number | null) => (x === null ? null : x * 100);
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 const firstDay = (events: readonly Event[]) => inOrder(events.map(e => e.day))[0];
@@ -37,6 +38,8 @@ export function summary(events: readonly Event[], closes: Closes, indexes: Close
   const days = positions(events, closes, today).map(p => p.price_day);
   const known = days.filter(d => d !== null);
   const put_in = since === null ? 0 : capital(events, today);
+  const growth =
+    since === null || now.unit_price === null ? null : (now.unit_price / START - 1) * 100;
   return {
     value: now.value,
     capital: put_in,
@@ -44,9 +47,12 @@ export function summary(events: readonly Event[], closes: Closes, indexes: Close
     cash: cash(events),
     unit_price: since === null ? null : now.unit_price,
     units: now.units,
-    growth: since === null || now.unit_price === null ? null : (now.unit_price / START - 1) * 100,
+    growth,
     index_growth: Object.fromEntries(
-      [...indexes].map(([s, x]) => [s, since === null ? null : pct(change(x, since, today))])
+      [...indexes].map(([s, x]) => {
+        const its = since === null ? null : pct(change(x, since, today));
+        return [s, { growth: its, ahead: less(growth, its) }];
+      })
     ),
     since,
     as_of: since === null || known.length < days.length ? null : (inOrder(known)[0] ?? today),
@@ -97,6 +103,48 @@ export function chart(events: readonly Event[], closes: Closes, indexes: Closes,
     value: p.value,
     capital: capital(events, p.day),
   }));
+}
+
+/** From the highest to the lowest after it, in percent. Null when a day is unknown: the fall could have been there. */
+function worstFall(xs: readonly (number | null)[]): number | null {
+  let top = START;
+  let worst = 0;
+  for (const x of xs) {
+    if (x === null) return null;
+    top = Math.max(top, x);
+    worst = Math.min(worst, (x / top - 1) * 100);
+  }
+  return worst;
+}
+
+/** The days that the page shows apart. */
+const LATELY = [30, 90] as const;
+
+/**
+ * The basket, "" for its symbol, and each index: growth in the last days and since the start, how many points the basket is ahead
+ * of it in that time, and the worst fall. `rows` are those of `chart`. A time from before the start is unknown.
+ */
+export function track(rows: ReturnType<typeof chart>, symbols: readonly string[]) {
+  if (!rows.length) return [];
+  const days = rows.map(r => r.day);
+  const last = days[days.length - 1];
+  const starts = LATELY.map(n => countUntil(days, addDays(last, -n)) - 1);
+  const line = (xs: readonly (number | null)[]) => ({
+    worst_fall: worstFall(xs),
+    // all start at 100: the close of the first day has the fees of its buys in it already
+    growth: [...starts.map(i => xs[i] ?? null), START].map(from => {
+      const to = xs[xs.length - 1];
+      return from === null || to === null ? null : (to / from - 1) * 100;
+    }),
+  });
+  const mine = line(rows.map(r => r.basket));
+  return [
+    { symbol: '', ...mine, ahead: mine.growth.map(() => null as number | null) },
+    ...symbols.map(symbol => {
+      const it = line(rows.map(r => r.indexes[symbol] ?? null));
+      return { symbol, ...it, ahead: it.growth.map((x, i) => less(mine.growth[i], x)) };
+    }),
+  ];
 }
 
 /**

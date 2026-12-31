@@ -9,11 +9,13 @@
 import { proven, reached, type Case, type Why } from './case';
 import { daysBetween, inOrder, type Day } from './days';
 import { volatility, YEAR, type Moves } from './ranking';
-import { plain } from './text';
+import { plain, spoken } from './text';
 
 /** Of the basket: a smaller trade costs more than it mends. */
 const SMALL = 0.02;
 const TINY = 1e-9;
+/** A check from more days ago is too old to buy on. */
+const FRESH = 14;
 export const ORDER = ['sell', 'trim', 'look', 'more', 'buy', 'wait', 'hold', 'skip'] as const;
 export type Verdict = (typeof ORDER)[number];
 export const TO_DO: readonly Verdict[] = ORDER.slice(0, 5);
@@ -40,6 +42,8 @@ export interface Stock {
   old: boolean;
   /** held since */
   since: Day | null;
+  /** what one of today's shares cost on the day of the check */
+  checked_price: number | null;
   case: Case | null;
 }
 
@@ -62,7 +66,7 @@ export interface Line {
   amount: number | null;
   /** how far the price is from it, % */
   to_sell_price: number | null;
-  /** money lost from here if it is sold at its sell price */
+  /** money lost from here if it is sold at its sell price; unknown when it is under it already */
   at_risk: number | null;
   /** what asks for the user: for the alerts (alerts.ts) */
   causes: Why[];
@@ -76,6 +80,8 @@ export interface Plan {
   at_risk: number | null;
   /** held, so the figure above leaves them out */
   no_sell_price: string[];
+  /** the same: how far these still fall is not known */
+  past_sell_price: string[];
 }
 
 /** Shares and money, below 0 for a sale. */
@@ -91,6 +97,9 @@ const worth = (s: Stock) => s.value ?? 0;
 /** A price to act on. */
 const priceNow = (s: Stock) => (s.old ? null : s.price);
 const held = (s: Stock) => s.quantity > 0;
+
+/** Too long ago to buy on: the user may trade on it only after another check. */
+export const isStale = (c: Case, today: Day) => daysBetween(c.day, today) > FRESH;
 
 /** Claude found that the reason for holding it is gone, and shows where. */
 const broken = (s: Stock) => s.case?.verdict === 'broken' && proven(s.case);
@@ -175,12 +184,22 @@ export function decide(
   const wanted = stocks.filter(s => !held(s) && !whyNot.has(s.symbol));
   const unknown =
     value === null ? 'The value of the basket is unknown' : 'The basket has no money yet';
-  const { bought, refused } = whole
+  const { bought, refused, ask } = whole
     ? buys(kept, wanted, trades, cash, whole, bounds, today)
-    : { bought: new Map<string, Trade>(), refused: new Map(wanted.map(s => [s.symbol, unknown])) };
+    : {
+        bought: new Map<string, Trade>(),
+        refused: new Map(wanted.map(s => [s.symbol, unknown])),
+        ask: new Map<string, string>(),
+      };
   for (const [symbol, trade] of bought) trades.set(symbol, trade);
   for (const [symbol, reason] of refused)
     whyNot.set(symbol, { verdict: 'wait', cause: '', reason });
+  for (const s of wanted) {
+    const reason = ask.get(s.symbol);
+    // its price has come, which is told; that a check got old is not
+    const cause = s.case?.buy_at == null ? '' : 'buy_at';
+    if (reason) whyNot.set(s.symbol, { verdict: 'look', cause, reason });
+  }
 
   const cashAfter = cash - sum([...trades.values()].map(t => t.amount));
   const after = new Map(
@@ -188,7 +207,9 @@ export function decide(
   );
   const wholeAfter = sum(after.values()) + cashAfter;
   const lines = stocks.map(s => {
-    const line = held(s) ? ofHeld(s, cut, trades, bounds, whole, today) : ofFollowed(s, whyNot);
+    const line = held(s)
+      ? ofHeld(s, cut, trades, ask, bounds, whole, today)
+      : ofFollowed(s, whyNot);
     const trade = trades.get(s.symbol);
     if (trade) {
       line.quantity = Math.abs(trade.quantity);
@@ -209,11 +230,13 @@ export function decide(
   );
   const mine = lines.filter(x => x.held);
   const risks = mine.map(x => x.at_risk).filter(x => x !== null);
+  const past = mine.filter(x => x.to_sell_price !== null && x.to_sell_price >= 0);
   const known = whole && (risks.length || !own.length);
   return {
     lines,
     at_risk: known ? (sum(risks) / whole) * 100 : null,
-    no_sell_price: mine.filter(x => x.at_risk === null).map(x => x.symbol),
+    no_sell_price: mine.filter(x => x.at_risk === null && !past.includes(x)).map(x => x.symbol),
+    past_sell_price: past.map(x => x.symbol),
   };
 }
 
@@ -253,7 +276,10 @@ const byRank = (a: Stock, b: Stock) =>
   (b.case?.score ?? 0) - (a.case?.score ?? 0) ||
   (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0);
 
-/** Up to the share that each deserves, with the cash over what is to be kept, sales included. And why a new one gets nothing. */
+/**
+ * Up to the share that each deserves, with the cash over what is to be kept, sales included. And why a new one gets nothing.
+ * `ask`: what would be bought after another check, and why it needs one. It takes no cash and no room from the others.
+ */
 function buys(
   kept: readonly Stock[],
   wanted: readonly Stock[],
@@ -262,7 +288,7 @@ function buys(
   whole: number,
   bounds: Bounds,
   today: Day
-): { bought: Map<string, Trade>; refused: Map<string, string> } {
+): { bought: Map<string, Trade>; refused: Map<string, string>; ask: Map<string, string> } {
   let left = cash - sum([...sold.values()].map(t => t.amount)) - (whole * bounds.min_cash) / 100;
   let places = bounds.stocks - kept.length;
   const has = (s: Stock) => worth(s) + (sold.get(s.symbol)?.amount ?? 0);
@@ -278,7 +304,10 @@ function buys(
   );
   const bought = new Map<string, Trade>();
   const refused = new Map<string, string>();
-  for (const s of [...more, ...wanted].sort(byRank)) {
+  const ask = new Map<string, string>();
+  const stale = (s: Stock) => isStale(s.case!, today);
+  const inTurn = (a: Stock, b: Stock) => Number(stale(a)) - Number(stale(b)) || byRank(a, b);
+  for (const s of [...more, ...wanted].sort(inTurn)) {
     const isNew = !held(s);
     if (isNew && places <= 0) {
       refused.set(s.symbol, 'The basket has all its stocks');
@@ -294,7 +323,19 @@ function buys(
     const exact = Math.min(want, room, left) / price + TINY;
     const quantity = bounds.part_shares ? Math.floor(exact * 1e4) / 1e4 : Math.floor(exact);
     const amount = quantity * price;
-    if (quantity > 0 && amount >= SMALL * whole) {
+    // at the price of the check there was nothing to buy: only the fall since then asks for more
+    const then = s.checked_price;
+    const fell =
+      !isNew && then !== null && price < then && deserves - s.quantity * then < SMALL * whole;
+    if (quantity > 0 && amount >= SMALL * whole && (stale(s) || fell)) {
+      const day = spoken(s.case!.day);
+      ask.set(
+        s.symbol,
+        stale(s)
+          ? `Its last check, on ${day}, is too old to buy on. Ask Claude again first`
+          : `It is under its share only because its price fell since the check on ${day}. Ask Claude again before buying more`
+      );
+    } else if (quantity > 0 && amount >= SMALL * whole) {
       bought.set(s.symbol, { quantity, amount });
       left -= amount;
       add(sector, amount);
@@ -304,7 +345,7 @@ function buys(
     else if (isNew && left < want) refused.set(s.symbol, 'Too little cash for it now');
     else if (isNew) refused.set(s.symbol, 'Its share of the basket buys no whole share');
   }
-  return { bought, refused };
+  return { bought, refused, ask };
 }
 
 const line = (s: Stock, verdict: Verdict, reason: string, causes: Why[]): Line => ({
@@ -331,6 +372,7 @@ function ofHeld(
   s: Stock,
   cut: ReadonlyMap<string, number>,
   trades: Trades,
+  ask: ReadonlyMap<string, string>,
   bounds: Bounds,
   whole: number,
   today: Day
@@ -356,6 +398,8 @@ function ofHeld(
     out = line(s, sells ? 'trim' : 'look', texts(all), all);
   } else if (why.length) {
     out = line(s, 'look', texts(why), why);
+  } else if (ask.has(s.symbol)) {
+    out = line(s, 'look', ask.get(s.symbol)!, []);
   } else if (trades.has(s.symbol)) {
     const reason = c?.share_why || 'It has less than the share it deserves';
     out = line(s, 'more', reason, [['more', reason]]);
@@ -366,7 +410,7 @@ function ofHeld(
   out.days = s.since === null ? null : daysBetween(s.since, today);
   if (c && c.sell_below !== null && now) {
     out.to_sell_price = (c.sell_below / now - 1) * 100;
-    out.at_risk = Math.max(0, s.quantity * (now - c.sell_below));
+    if (now > c.sell_below) out.at_risk = s.quantity * (now - c.sell_below);
   }
   return out;
 }

@@ -24,3 +24,5 @@ way out is to enter the value by hand or to change Wealth Atlas: ask the user.
 
 1. [ ] **Was the advice worth following?** Every scan and case is saved, the rejected stocks too. Compare picks, skipped and not picked ones with the indexes after 1, 3 and 6 months, and how the
    prices to buy and sell at did. It can only be judged on days after the advice: a model may remember how past ones turned out. Needs the first scans to be a month old.
+2. [ ] **What trading costs.** Fees are inside the amount of a trade, so the app can't show their total, and a proposed trade leaves out stamp duty, the currency fee and the spread. Keeping fees apart changes the
+   events, and so the backup and the sync: a design first.

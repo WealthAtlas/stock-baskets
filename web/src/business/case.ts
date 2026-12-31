@@ -31,6 +31,8 @@ export interface Case extends Levels {
   share: number | null;
   share_why: string;
   review: Day | null;
+  /** when the company reports next, as the source expected on the day of the check */
+  results: Day | null;
   wrong_if: string;
   levels_why: string;
   /** who set the prices, the day and the share */
@@ -68,6 +70,7 @@ export const newCase = (day: Day, more: Partial<Case> = {}): Case => ({
   sell_below: null,
   sell_above: null,
   review: null,
+  results: null,
   wrong_if: '',
   levels_why: '',
   by: 'Claude',

@@ -23,6 +23,8 @@ export interface Compared {
   symbol: string;
   name: string;
   growth: number | null;
+  /** how many points the basket is ahead of it, below 0 for behind */
+  ahead: number | null;
   /** of its last price */
   day: string | null;
   error: string;
@@ -91,6 +93,8 @@ export interface Case extends Levels {
   share: number | null;
   share_why: string;
   review: string | null;
+  /** the next results, as expected on the day of the check */
+  results: string | null;
   wrong_if: string;
   levels_why: string;
   /** who set the prices, the day and the share */
@@ -138,6 +142,8 @@ export interface NowLine {
   /** how far the price is from its sell price, percent */
   to_sell_price: number | null;
   case: Case | null;
+  /** the check is too old to buy on */
+  check_old: boolean;
 }
 
 export interface Now {
@@ -146,6 +152,8 @@ export interface Now {
   at_risk: number | null;
   /** held, and left out of that */
   no_sell_price: string[];
+  /** held and under it already, left out too */
+  past_sell_price: string[];
 }
 
 export interface Job {
@@ -196,6 +204,15 @@ export interface Day {
   indexes: Record<string, number | null>;
   value: number | null;
   capital: number;
+}
+
+/** How the basket, with "" for its symbol, or an index did: in the last 30 and 90 days, and since the start. In percent. */
+export interface Track {
+  symbol: string;
+  growth: (number | null)[];
+  /** how many points the basket is ahead of it, in the same times */
+  ahead: (number | null)[];
+  worst_fall: number | null;
 }
 
 /** A basket on the dashboard. */
@@ -276,6 +293,10 @@ export interface Basket extends Summary {
   /** price moves that look like a split nobody recorded */
   jumps: { symbol: string; day: string; change: number }[];
   allocation: Slice[] | null;
+  by_sector: Slice[] | null;
+  /** of the market that each stock is bought in */
+  by_currency: Slice[] | null;
+  track: Track[];
   chart: Day[];
   changelog: (BasketEvent | BioChange | StrategyChange)[];
 }
@@ -490,6 +511,8 @@ export interface Alerts {
   /** the last look */
   checked: string | null;
   late: boolean;
+  /** this device looks, so it can show notifications */
+  tells: boolean;
 }
 
 /** Answered in the page itself, from its own database: `local/routes.ts`. */
@@ -604,6 +627,10 @@ export const times = (x: number | null | undefined) => (x == null ? '—' : x.to
 
 /** A part of the growth, in percentage points: +2.3 */
 export const points = (x: number | null | undefined) => (x == null ? '—' : pct(x).replace('%', ''));
+
+/** Against an index: 3.9 points behind */
+export const against = (x: number | null) =>
+  x == null ? undefined : `basket ${Math.abs(x).toFixed(1)} points ${x < 0 ? 'behind' : 'ahead'}`;
 
 /** A score of a scan, from 0 to 100, without decimals. */
 export const score = (x: number | null | undefined) => (x == null ? '—' : x.toFixed(0));

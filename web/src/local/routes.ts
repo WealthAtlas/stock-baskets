@@ -119,7 +119,7 @@ async function head(b: store.Basket, today: Day) {
     ...x,
     indexes: b.indexes.map(i => ({
       ...i,
-      growth: index_growth[i.symbol],
+      ...index_growth[i.symbol],
       day: lastOf(indexes.get(i.symbol)!.keys()),
       error: events.length ? (fetches.get(store.indexKey(i.symbol, b.currency))?.error ?? '') : '',
     })),
@@ -272,7 +272,8 @@ async function show({ id }: Asked) {
   };
 
   const held = new Set(rows.map(r => r.symbol));
-  const rules = await rulesOf(id);
+  const [rules, cases] = await Promise.all([rulesOf(id), store.cases(id)]);
+  const drawn = overview.chart(events, closes, compared, today);
   return {
     ...(await head(b, today)),
     today,
@@ -292,7 +293,16 @@ async function show({ id }: Asked) {
     ]),
     contributions: did.map(x => ({ name: known.get(x.symbol)?.name ?? '', ...x })),
     jumps: overview.jumps(events, closes),
-    chart: overview.chart(events, closes, compared, today),
+    by_sector: overview.slices([
+      ...rows.map(r => [cases.get(r.symbol)?.sector || 'Sector unknown', r.value] as const),
+      ['Cash', cash.value],
+    ]),
+    by_currency: overview.slices([
+      ...rows.map(r => [place(home, r.symbol).market.code, r.value] as const),
+      [home.code, cash.value],
+    ]),
+    chart: drawn,
+    track: overview.track(drawn, [...compared.keys()]),
     changelog: log,
   };
 }
@@ -546,6 +556,7 @@ async function showAlerts({ id }: Asked) {
     rows: rows.reverse().slice(0, 200), // the newest first
     checked: (await store.watched()).get(id) ?? null,
     late: (await overdue()).has(id),
+    tells: !away(),
   };
 }
 

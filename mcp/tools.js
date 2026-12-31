@@ -67,7 +67,8 @@ contributed (\`gain\` in money, \`points\` of the basket's growth in percent; th
 - \`verdict\`: sell (the reason is gone, with a source), trim (over a limit), look (something needs the user), more, buy, wait, hold, skip; reason, quantity and amount.
 - \`case\`: Claude's last check, and the prices to act at (\`buy_at\`, \`sell_below\`, \`sell_above\`), \`review\` day, \`wrong_if\` and \`share\` of the basket. \`by\` says who set
   them, \`day\` when. They are in the basket's currency, under \`own\` in the stock's.
-\`at_risk\`: % of the basket lost if every held stock with a sell price fell to it; \`no_sell_price\` lists those without.
+\`at_risk\`: % of the basket lost if every held stock with a sell price fell to it; \`no_sell_price\` lists those without, \`past_sell_price\` those already under it: neither is in the figure.
+A buy needs a check of the last 14 days (\`check_old\`): without one the verdict is look, and \`check_stock\` settles it.
 \`whole\`: what Claude last said of all of them side by side, in a scan or an analysis; \`old\` after a week.`,
     { basket_id: z.number().int(), with_chart: z.boolean().default(false) },
     async ({ basket_id, with_chart }) => {

@@ -1,6 +1,6 @@
 import { Alert, Button, Grid, Link as MuiLink, Stack } from '@mui/material';
 import { Link } from 'react-router';
-import { day, pct, usePoll, whole, type OnDashboard } from '../api';
+import { against, day, pct, usePoll, whole, type OnDashboard } from '../api';
 import { GrowthLines } from '../Chart';
 import { Empty, Loaded, PageHead, Section, signColor, Stat } from '../ui';
 
@@ -29,7 +29,12 @@ function BasketCard({ b }: { b: OnDashboard }) {
             note={b.since ? `since ${day(b.since)}` : 'no capital yet'}
           />
           {b.indexes.map(i => (
-            <Stat key={i.symbol} label={`${i.name}, same time`} value={pct(i.growth)} />
+            <Stat
+              key={i.symbol}
+              label={`${i.name}, same time`}
+              value={pct(i.growth)}
+              note={against(i.ahead)}
+            />
           ))}
         </Stack>
         <Stack direction="row" columnGap={4} rowGap={2} flexWrap="wrap">
@@ -40,7 +45,14 @@ function BasketCard({ b }: { b: OnDashboard }) {
           />
           <Stat label="Gain" value={whole(b.gain, b.currency)} color={signColor(b.gain)} />
           <Stat label="Cash to invest" value={whole(b.cash, b.currency)} />
-          <Stat label="To do" value={b.to_do || 'Nothing'} />
+          <Stat
+            label="To do"
+            value={
+              <MuiLink component={Link} to={`/baskets/${b.id}`}>
+                {b.to_do || 'Nothing'}
+              </MuiLink>
+            }
+          />
           <Stat
             label="Alerts"
             value={

@@ -4,6 +4,7 @@ import { addDays } from '../business/days';
 import { TO_DO } from '../business/plan';
 import { planOf } from '../business/today';
 import { note } from './logs';
+import { notify } from './notify';
 import { MARKETS, momentIn, todayIn, type Market } from './markets';
 import { readPlan } from './plans';
 import * as store from './store';
@@ -18,6 +19,9 @@ const FAILING = 24 * HOUR;
 const TRIES = 3;
 /** The causes that ask for a trade; any other asks for a look, on a stock to trim too. */
 const TRADES = ['sell', 'trim', 'more', 'buy'];
+/** These are shown on the Mac too: money is lost while they wait. */
+const URGENT = ['sell', 'sell_below'];
+
 /** While one of the markets is open, and once after each close: later too, when the page was closed then. */
 export function due(where: readonly Market[], last: number | null, now: number): boolean {
   if (last === null) return true;
@@ -92,6 +96,12 @@ export async function look(b: store.Basket, now: number): Promise<void> {
   if (x.fresh.length) {
     const said = x.fresh.map(a => `${a.symbol} ${a.cause}`).join(', ');
     note('Alerts', `${b.name}: ${x.fresh.length} new: ${said}`);
+    const urgent = x.fresh.filter(a => URGENT.includes(a.cause));
+    if (urgent.length)
+      notify(
+        b.name,
+        urgent.map(a => `${a.symbol}: ${a.cause === 'sell' ? 'sell. ' : ''}${a.text}`)
+      );
   }
 }
 

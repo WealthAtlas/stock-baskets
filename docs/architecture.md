@@ -197,7 +197,7 @@ new scan. The first that applies:
 |---|---|
 | Sell | Claude's check says "broken", with a source |
 | Trim | Over the most in one stock, or its sector is over the most in one sector |
-| Look closer | Held: under its sell price, target reached, review day come, no or an old price, Claude unsure, not checked, or given no place. Followed: review day come, or at its price while Claude said wait |
+| Look closer | Held: under its sell price, target reached, review day come, no or an old price, Claude unsure, not checked, given no place, or to buy more of after another check. Followed: review day come, at its price while Claude said wait, or to buy after another check |
 | Buy more | Under the share it deserves by 2% of the basket or more, nothing speaks against it, cash for it |
 | Buy | Followed, "fits", at its price or lower, a free place and cash |
 | Wait | Followed, and one of these is missing; the reason says which |
@@ -206,8 +206,10 @@ new scan. The first that applies:
 - **Limits**, the user's, in % of the basket: most in one stock 20, most in one sector 35, cash to keep 5. And how many stocks, 10, and whether the broker sells parts of a share.
 - **Buys** take the cash, with sales and trims, less the cash to keep: the largest share first, up to it. **Trims** go down to the limit, in a sector the least wanted first. A stock over
   its share but under the limits runs on.
+- **A buy needs a check of the last 14 days** (the user's OK, 31 December 2026). So does buying more, and one that is under its share only because its price fell since the check needs a new one, whatever its age: else the app
+  would buy more of a loser all the way down to its sell price. Such a stock says "Look closer" and takes no cash or room from the others. It is an alert only when a followed one came to its price to buy at.
 - Trades under 2% of the basket are left out, except sales. An old price (5 days) or a missing one sets off no price and no buy. An unknown value of the basket: verdicts, no amounts.
-- **At risk:** what is lost if every held stock falls to its sell price. Unknown when none has one, and those without are named.
+- **At risk:** what is lost if every held stock falls to its sell price. Unknown when none has one. Those without, and those already under it, are left out and named: how far they still fall is not known.
 
 ## Finding stocks
 
@@ -320,6 +322,7 @@ minutes after a close, later when the page was closed then. `business/alerts.ts`
 - **What came and went while the page was closed is not told:** an alert is about what to do now.
 - **A watcher that stopped must be noticed:** the Alerts tab of a basket shows its last look, and says when one is overdue, as the Dashboard does. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
   an alert. Nothing is told while the page is closed.
+- **A notification of the Mac** (`local/notify.ts`) shows a new alert to sell or of a price under the sell price, when the user allowed it in the Alerts tab. No other cause: too many get ignored. The permission is of the origin, so Wealth Atlas has it too.
 
 ## Wealth Atlas
 

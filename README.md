@@ -49,7 +49,7 @@ currency. For a stock from another market, record the total that your broker sho
 1. Write a bio: what it is after.
 2. Under "Strategy", write how it decides, or let Claude draft it from the bio, and set your limits. Switch on parts of a share if your broker sells them.
 3. "Find stocks", in some minutes. Its picks are then followed under "What to do".
-4. Open "What to do" once a day or less. "To do" says what to sell, trim, look at and buy, with amounts. Trade at your broker and record it from there. Write why, without amounts: each check asks whether that reason still stands.
+4. Open "What to do" once a day or less. A buy needs a check of the last 14 days: "Analyze" renews them all. "To do" says what to sell, trim, look at and buy, with amounts. Trade at your broker and record it from there. Write why, without amounts: each check asks whether that reason still stands.
 5. When a stock says "Look closer", a price or its review day was reached or something is unclear: read why, and "Ask Claude again" for today's news.
 
 On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours.
@@ -59,7 +59,7 @@ The command that runs Claude, its model and effort are under Settings → Claude
 
 ## Alerts
 
-While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do and lists it under Alerts of that basket. The Dashboard shows how many are open. "Read the news" under "What to do" has Claude look for
+While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do and lists it under Alerts of that basket. The Dashboard shows how many are open. "Allow notifications" there, once in this browser, also shows a sale and a stock under its sell price as a notification of the Mac. "Read the news" under "What to do" has Claude look for
 news of what you hold.
 
 ## Show a basket in Wealth Atlas
