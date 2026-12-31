@@ -144,6 +144,8 @@ export interface NowLine {
   case: Case | null;
   /** the check is too old to buy on */
   check_old: boolean;
+  /** the day on which the newest reason to do it was seen; null when nothing happened or no look has come yet */
+  since: string | null;
 }
 
 export interface Now {
@@ -154,6 +156,8 @@ export interface Now {
   no_sell_price: string[];
   /** held and under it already, left out too */
   past_sell_price: string[];
+  /** Claude failed to read their news */
+  no_news: { symbol: string; text: string }[];
 }
 
 export interface Job {
@@ -218,8 +222,6 @@ export interface Track {
 /** A basket on the dashboard. */
 export interface OnDashboard extends Summary {
   chart: Day[];
-  /** those that are not over */
-  alerts: number;
   /** a look for alerts is overdue */
   late: boolean;
 }
@@ -280,6 +282,8 @@ export interface StrategyChange {
 export interface Basket extends Summary {
   today: string;
   now: Now;
+  /** the look for what is new to do: the last one, and whether one is overdue; tells: this device looks, so it can show notifications */
+  looked: { at: string | null; late: boolean; tells: boolean };
   whole: Whole | null;
   /** held stocks whose news of today Claude did not read yet */
   news_unread: string[];
@@ -492,27 +496,6 @@ export interface SettingsPage {
   away: boolean;
   /** may Claude Code use the page? `said`: when it was last connected, 'refused' when the code was wrong, or '' */
   claude_code: { on: boolean; said: string };
-}
-
-export interface AlertRow {
-  id: number;
-  basket_id: number;
-  symbol: string;
-  name: string;
-  verdict: Verdict;
-  text: string;
-  at: string;
-  /** the day on which there was nothing to do any more */
-  gone: string | null;
-}
-
-export interface Alerts {
-  rows: AlertRow[];
-  /** the last look */
-  checked: string | null;
-  late: boolean;
-  /** this device looks, so it can show notifications */
-  tells: boolean;
 }
 
 /** Answered in the page itself, from its own database: `local/routes.ts`. */

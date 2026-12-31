@@ -1,4 +1,5 @@
 import { Alert, Box, Button, Link as MuiLink, Stack, Typography } from '@mui/material';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   against,
@@ -66,6 +67,41 @@ function CheckedOn({ x, next }: { x: NowLine; next?: string }) {
       {x.check_old && ', too old to buy on'}
       {next && `. Next results ${day(next)}`}
     </Typography>
+  );
+}
+
+/** When the app looked last, and sales and sell prices as notifications of this Mac: the browser asks only after a click. */
+function Looked({ b }: { b: Basket }) {
+  const [is, setIs] = useState(() =>
+    typeof Notification === 'undefined' ? 'denied' : Notification.permission
+  );
+  const { at, tells } = b.looked;
+  return (
+    <Stack
+      direction="row"
+      alignItems="center"
+      flexWrap="wrap"
+      columnGap={1}
+      sx={{ px: 2, py: 1.5 }}
+    >
+      <Typography variant="body2" color="text.secondary">
+        {at ? `Last look: ${moment(at)}.` : 'Not looked yet.'}
+        {tells &&
+          {
+            granted:
+              ' A sale, and a stock under its sell price, are also shown as a notification while the app is open in a tab.',
+            default:
+              ' A sale, and a stock under its sell price, can also be shown as a notification of this Mac.',
+            denied:
+              ' This browser blocks notifications of this site. Allow them in its site settings to be told of a sale.',
+          }[is]}
+      </Typography>
+      {tells && is === 'default' && (
+        <Button size="small" onClick={() => void Notification.requestPermission().then(setIs)}>
+          Allow notifications
+        </Button>
+      )}
+    </Stack>
   );
 }
 
@@ -201,7 +237,17 @@ export default function Now({
   );
   return (
     <>
+      {b.looked.late && (
+        <Alert severity="warning">
+          A look at this basket is overdue, so what is new to do may be missing. See the Logs page.
+        </Alert>
+      )}
       <PriceProblems b={b} />
+      {b.now.no_news.map(x => (
+        <Alert severity="warning" key={x.symbol}>
+          {ticker(x.symbol)}: {x.text}
+        </Alert>
+      ))}
       {!b.strategy.text && (
         <Alert
           severity="info"
@@ -226,7 +272,24 @@ export default function Now({
               : 'Nothing is held or followed yet. Find stocks for this basket, or add one below.'
           }
           columns={[
-            { head: 'Do', bold: true, cell: x => VERDICT[x.verdict] },
+            {
+              head: 'Do',
+              cell: x => (
+                <>
+                  <b>{VERDICT[x.verdict]}</b>
+                  {x.since && (
+                    <Typography
+                      variant="caption"
+                      component="div"
+                      color={x.since === b.today ? 'primary' : 'text.secondary'}
+                      sx={{ whiteSpace: 'nowrap' }}
+                    >
+                      {x.since === b.today ? 'New today' : `Since ${day(x.since)}`}
+                    </Typography>
+                  )}
+                </>
+              ),
+            },
             stock,
             {
               head: 'Quantity',
@@ -298,6 +361,7 @@ export default function Now({
             },
           ]}
         />
+        <Looked b={b} />
       </Section>
       <StatRow
         stats={[

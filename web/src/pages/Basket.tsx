@@ -3,7 +3,6 @@ import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { usePoll, usePost, type Basket } from '../api';
 import { Loaded, PageHead } from '../ui';
-import Alerts from './Alerts';
 import { Changelog } from './Changelog';
 import { Working } from './Check';
 import { AddDialog, BioDialog, MoneyDialog, TradeDialog, type Start } from './dialogs';
@@ -19,7 +18,6 @@ const TABS = {
   now: 'What to do',
   find: 'Find stocks',
   results: 'Performance',
-  alerts: 'Alerts',
   changelog: 'Changelog',
 };
 type TabName = keyof typeof TABS;
@@ -87,7 +85,6 @@ function Page({ b, tab, reload }: { b: Basket; tab: TabName; reload: () => void 
       )}
       {tab === 'find' && <Find b={b} onBio={show('bio')} onStrategy={show('strategy')} />}
       {tab === 'results' && <Results b={b} onCapital={show('money')} />}
-      {tab === 'alerts' && <Alerts id={b.id} />}
       {tab === 'changelog' && (
         <Changelog title="Changelog" b={b} rows={b.changelog} onSaved={reload} />
       )}

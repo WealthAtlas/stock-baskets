@@ -1,5 +1,5 @@
 /** What to do now in one basket: puts together its events, prices, cases and limits for plan.ts, at every look. */
-import { shown, type Case } from './case';
+import { shown, type Case, type Why } from './case';
 import { addDays, countUntil, inOrder, type Day } from './days';
 import { TINY, type Closes, type Event } from './growth';
 import { assets, summary } from './overview';
@@ -7,6 +7,12 @@ import { decide, isStale, TO_DO, type Bounds, type Plan, type Stock } from './pl
 
 /** A price from this many days before is not acted on: longer than a weekend with holidays. */
 const OLD = 5;
+
+export interface Told {
+  symbol: string;
+  cause: string;
+  day: Day;
+}
 
 export interface Basket {
   events: readonly Event[];
@@ -80,14 +86,24 @@ export function planOf(b: Basket, today: Day): Plan {
   return decide(stocks, cash.value, value, b.bounds, today);
 }
 
-/** The plan as the pages and Claude's tools get it. */
-export function now(b: Basket, today: Day) {
+/** The plan as the pages and Claude's tools get it. `told`: the alerts that are not over, with the day of each. */
+export function now(b: Basket, today: Day, told: readonly Told[] = []) {
   const made = planOf(b, today);
+  /** The newest cause counts: another reason to act must not hide behind an old one. */
+  const since = (symbol: string, causes: readonly Why[]): Day | null =>
+    told
+      .filter(a => a.symbol === symbol && causes.some(([cause]) => cause === a.cause))
+      .reduce<Day | null>((last, a) => (last && last > a.day ? last : a.day), null);
   return {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- they are for the alerts
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- it is for the alerts
     lines: made.lines.map(({ causes, price_known, ...x }) => {
       const c = b.cases.get(x.symbol);
-      return { ...x, case: c ? shown(c) : null, check_old: Boolean(c && isStale(c, today)) };
+      return {
+        ...x,
+        case: c ? shown(c) : null,
+        check_old: Boolean(c && isStale(c, today)),
+        since: TO_DO.includes(x.verdict) ? since(x.symbol, causes) : null,
+      };
     }),
     to_do: made.lines.filter(x => TO_DO.includes(x.verdict)).length,
     at_risk: made.at_risk,

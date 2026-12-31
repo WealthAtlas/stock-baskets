@@ -17,7 +17,8 @@ function BasketCard({ b }: { b: OnDashboard }) {
       <Stack spacing={2}>
         {b.late && (
           <Alert severity="warning">
-            A look at this basket is overdue, so alerts may be missing. See the Logs page.
+            A look at this basket is overdue, so what is new to do may be missing. See the Logs
+            page.
           </Alert>
         )}
         <Stack direction="row" columnGap={4} rowGap={2} flexWrap="wrap" alignItems="flex-end">
@@ -50,14 +51,6 @@ function BasketCard({ b }: { b: OnDashboard }) {
             value={
               <MuiLink component={Link} to={`/baskets/${b.id}`}>
                 {b.to_do || 'Nothing'}
-              </MuiLink>
-            }
-          />
-          <Stat
-            label="Alerts"
-            value={
-              <MuiLink component={Link} to={`/baskets/${b.id}/alerts`}>
-                {b.alerts || 'None'}
               </MuiLink>
             }
           />

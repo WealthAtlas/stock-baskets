@@ -3,11 +3,13 @@ import 'fake-indexeddb/auto';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { follow, newCase, type Case } from '../business/case';
 import { addDays, type Day } from '../business/days';
+import { now } from '../business/today';
 import type { Run } from './jobs';
 import { MARKETS, todayIn } from './markets';
 import { madeUp } from './madeUp';
 import { runner } from './net';
 import { readAll } from './news';
+import { readPlan } from './plans';
 import * as store from './store';
 import { db } from './db';
 import * as watch from './watch';
@@ -68,6 +70,20 @@ test('each cause is told once', async () => {
   await price(130);
   await look();
   expect((await store.alerts(1)).map(x => x.gone)).toEqual([TODAY]);
+});
+
+test('a line says since when its newest reason is there', async () => {
+  const line = async () =>
+    now(await readPlan((await store.basket(1))!), TODAY, [
+      { symbol: 'A', cause: 'sell_below', day: START },
+      { symbol: 'A', cause: 'unclear', day: addDays(START, 3) },
+      { symbol: 'B', cause: 'sell_below', day: TODAY },
+    ]).lines[0];
+  expect((await line()).since).toBe(null); // nothing to do
+  await price(79);
+  expect((await line()).since).toBe(START);
+  await save({ verdict: 'unclear' });
+  expect((await line()).since).toBe(addDays(START, 3));
 });
 
 test('a sell price is shown on the Mac once, and only when that is allowed', async () => {

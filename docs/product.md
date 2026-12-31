@@ -48,7 +48,7 @@ judgement, with no fixed formulas, and the user can set their own (the user's ch
 
 1. **Baskets**: create them, add capital and assets, record buys and sells made at the broker, see growth and the changelog.
 2. **What to do now**: the first page of a basket says what to sell, trim, look at and buy today, with amounts and why, worked out from prices, news checks and limits. This is not for decisions within
-   a day: a price that is reached asks for a look, with the news. What is new there is an alert of that basket; there is no list across baskets (the user's choice, 31 December 2026).
+   a day: a price that is reached asks for a look, with the news. Each line says since when it is there; there is no separate list of alerts, and none across baskets (the user's choice, 31 December 2026).
    A scorecard shows what is held, and "Analyze" has Claude check and compare what is held and followed, only when the user asks, without searching for new stocks.
 3. **Finding**: one click. Claude reads bio and strategy and sets a few searches. The app scores what they find in all markets of the basket, with its own stocks. Claude checks
    the best and what is held on the web, sets the prices to act at, and says how much of the basket each deserves. The app keeps the limits and turns it into amounts. The user decides, trades, and

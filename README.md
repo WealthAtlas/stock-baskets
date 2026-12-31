@@ -1,7 +1,7 @@
 # Stock Baskets
 
 Build and watch baskets of stocks held for weeks to months. You buy and sell at your own broker and record it here; the app shows
-growth against an index and what each stock contributed. For each basket Claude finds stocks by your strategy, with prices to buy and sell at, and the app says every day what to do. What is new to do is an alert. Next: [docs/plan.md](docs/plan.md).
+growth against an index and what each stock contributed. For each basket Claude finds stocks by your strategy, with prices to buy and sell at, and the app says every day what to do. What is new is marked. Next: [docs/plan.md](docs/plan.md).
 
 ## Set up
 
@@ -57,9 +57,9 @@ On a stock's page, "Set the prices myself" replaces Claude's prices and share wi
 **Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
 The command that runs Claude, its model and effort are under Settings → Claude, where "Save and test" shows whether it works.
 
-## Alerts
+## What is new
 
-While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do and lists it under Alerts of that basket. The Dashboard shows how many are open. "Allow notifications" there, once in this browser, also shows a sale and a stock under its sell price as a notification of the Mac. "Read the news" under "What to do" has Claude look for
+While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do. "What to do" of that basket says since when each line is there, and the Dashboard how many there are. "Allow notifications" under the list, once in this browser, also shows a sale and a stock under its sell price as a notification of the Mac. "Read the news" under "What to do" has Claude look for
 news of what you hold.
 
 ## Show a basket in Wealth Atlas

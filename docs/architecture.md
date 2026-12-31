@@ -74,7 +74,7 @@ subject: a second one gets its own file and a row here.
 
 | Page or piece | In `web/src/` |
 |---|---|
-| Dashboard; list of baskets; one basket; one stock; alerts of a basket; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Alerts`, `Logs`, `Settings` |
+| Dashboard; list of baskets; one basket; one stock; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Logs`, `Settings` |
 | The tabs of a basket: What to do; Find stocks; Performance; Changelog, of a stock too | `pages/Now`; `Find`; `Results`; `Changelog` |
 | What Claude found, and how far it is | `pages/Check` |
 | What a company does and its figures, on the page of a stock | `pages/Company`, from `company` in `local/finder` |
@@ -311,6 +311,8 @@ A new tool is a route in `web/src/local/routes.ts` and an entry in `mcp/tools.js
 While the page is open, `local/watch.ts` looks after each refresh of the prices, every 30 minutes, at the baskets that are due: while one of their markets is open (`hours` in `local/markets.ts`), and once from 30
 minutes after a close, later when the page was closed then. `business/alerts.ts` says what is new. Holidays are not known, and a look on one does no harm.
 
+- **No page of their own** (the user's choice, 31 December 2026): "What to do" shows the day of the newest alert on each line (`now` in `business/today.ts`), and news that could not be read. Those that are over stay
+  saved but are not shown.
 - **What gives an alert** is a line under "To do" (`plan.ts`), by its causes (`Line.causes`), whose names stay the same while the words change. "Not checked yet", a check that failed and a stock
   without any price are shown under "To do" but have no cause: nothing happened to the stock.
 - **One alert for each stock and cause until the cause is over.** One that comes back on the same day is the same alert, so a price that goes to and fro over a line is told once a day at most.
@@ -320,9 +322,9 @@ minutes after a close, later when the page was closed then. `business/alerts.ts`
   3 times on a day is an alert. Every answer is kept (table `news`).
 - **No price to act on** sets off nothing and ends nothing. Nor does a basket without a known value.
 - **What came and went while the page was closed is not told:** an alert is about what to do now.
-- **A watcher that stopped must be noticed:** the Alerts tab of a basket shows its last look, and says when one is overdue, as the Dashboard does. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
+- **A watcher that stopped must be noticed:** "What to do" shows the last look, and says when one is overdue, as the Dashboard does. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
   an alert. Nothing is told while the page is closed.
-- **A notification of the Mac** (`local/notify.ts`) shows a new alert to sell or of a price under the sell price, when the user allowed it in the Alerts tab. No other cause: too many get ignored. The permission is of the origin, so Wealth Atlas has it too.
+- **A notification of the Mac** (`local/notify.ts`) shows a new alert to sell or of a price under the sell price, when the user allowed it under "What to do". No other cause: too many get ignored. The permission is of the origin, so Wealth Atlas has it too.
 
 ## Wealth Atlas
 

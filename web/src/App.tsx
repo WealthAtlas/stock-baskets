@@ -30,7 +30,10 @@ export default function App() {
             <Route path="/baskets/:id" element={<BasketPage tab="now" />} />
             <Route path="/baskets/:id/results" element={<BasketPage tab="results" />} />
             <Route path="/baskets/:id/find" element={<BasketPage tab="find" />} />
-            <Route path="/baskets/:id/alerts" element={<BasketPage tab="alerts" />} />
+            <Route
+              path="/baskets/:id/alerts"
+              element={<Navigate to=".." relative="path" replace />}
+            />
             <Route path="/baskets/:id/changelog" element={<BasketPage tab="changelog" />} />
             <Route path="/baskets/:id/stocks/:symbol" element={<StockPage />} />
             <Route path="/alerts" element={<Navigate to="/dashboard" replace />} />

@@ -6,7 +6,7 @@ using it changes what is wanted.
 | Phase | The user can | Status |
 |---|---|---|
 | 1. Baskets | Create baskets, record trades, see growth against the index, on a dashboard and per stock, and see each basket in Wealth Atlas | Built, except the try with Wealth Atlas |
-| 2. Alerts | Get an alert in the app when a stock needs a decision | Built, not yet used for a week |
+| 2. Alerts | See what is new to do, and be told of a sale | Built, not yet used for a week |
 | 3. Finding and timing | Get stocks by a strategy, with prices to buy and sell at and how much of each | Built, except looking back |
 
 ## Phase 1: what is left

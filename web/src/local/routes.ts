@@ -103,7 +103,16 @@ async function indexPrices(b: store.Basket): Promise<Closes> {
 const lastOf = (days: Iterable<Day>): Day | null =>
   [...days].reduce<Day | null>((a, b) => (a === null || b > a ? b : a), null);
 
-const nowIn = async (b: store.Basket, today: Day) => nowOf(await readPlan(b), today);
+async function nowIn(b: store.Basket, today: Day) {
+  const [plan, alerts] = await Promise.all([readPlan(b), store.alerts(b.id)]);
+  const open = alerts.filter(a => a.gone === null);
+  const told = open.map(a => ({ ...a, day: todayIn(MARKETS[b.currency], new Date(a.at)) }));
+  return {
+    ...nowOf(plan, today, told),
+    // the other alerts are lines of the plan, or shown with the prices
+    no_news: open.filter(a => a.cause === 'no_news').map(({ symbol, text }) => ({ symbol, text })),
+  };
+}
 
 async function head(b: store.Basket, today: Day) {
   const [events, closes, indexes, fetches, plan] = await Promise.all([
@@ -278,6 +287,11 @@ async function show({ id }: Asked) {
     ...(await head(b, today)),
     today,
     now: await nowIn(b, today),
+    looked: {
+      at: (await store.watched()).get(id) ?? null,
+      late: (await overdue()).has(id),
+      tells: !away(),
+    },
     whole: await finder.onTheWhole(id),
     news_unread: await unread(b),
     strategy: await store.strategy(id),
@@ -543,22 +557,10 @@ async function addFound({ id, symbol }: Asked) {
   return { symbol: asset.symbol, ...(await fetchNow(id, asset.symbol)) };
 }
 
-// --- alerts, settings
+// --- settings
 
 /** A device that syncs without a runner doesn't look itself, so nothing is overdue there. */
 const overdue = async () => (away() ? new Set<number>() : watch.late());
-
-async function showAlerts({ id }: Asked) {
-  await find(id);
-  const known = await store.assets(id);
-  const rows = (await store.alerts(id)).map(a => ({ ...a, name: known.get(a.symbol)?.name ?? '' }));
-  return {
-    rows: rows.reverse().slice(0, 200), // the newest first
-    checked: (await store.watched()).get(id) ?? null,
-    late: (await overdue()).has(id),
-    tells: !away(),
-  };
-}
 
 function phrase(body: Body): string {
   const typed = text(body, 'passphrase');
@@ -613,17 +615,15 @@ const ROUTES: Record<string, Route> = {
     return Promise.all(
       (await store.baskets()).map(async b => {
         const today = todayIn(MARKETS[b.currency]);
-        const [events, closes, indexes, alerts] = await Promise.all([
+        const [events, closes, indexes] = await Promise.all([
           store.events(b.id),
           store.prices(b.id),
           indexPrices(b),
-          store.alerts(b.id),
         ]);
         const chart = overview.chart(events, closes, indexes, today);
         return {
           ...(await head(b, today)),
           chart,
-          alerts: alerts.filter(a => a.gone === null).length,
           late: missed.has(b.id),
         };
       })
@@ -705,7 +705,6 @@ const ROUTES: Record<string, Route> = {
     await jobs.start(id, 'news');
     return ok;
   },
-  'GET /baskets/:id/alerts': showAlerts,
   /** How far Claude is with a scan or a check, or why the last one failed. */
   'GET /baskets/:id/job': ({ id }) => jobs.show(id),
   'GET /baskets/:id/find': showFinder,
