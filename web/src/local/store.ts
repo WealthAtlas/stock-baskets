@@ -589,8 +589,10 @@ export const setting = async (name: string) => (await db.settings.get(name))?.va
 export const saveSetting = (name: string, value: unknown) =>
   write(() => db.settings.put({ name, value }));
 
-export const lastScan = async (basketId: number) =>
-  (await db.scans.where('basket_id').equals(basketId).sortBy('id')).at(-1)?.scan ?? null;
+/** The oldest first. */
+export const scans = async (basketId: number) =>
+  (await db.scans.where('basket_id').equals(basketId).sortBy('id')).map(x => x.scan);
+export const lastScan = async (basketId: number) => (await scans(basketId)).at(-1) ?? null;
 export const lastAnalysis = async (basketId: number) =>
   (await db.analyses.where('basket_id').equals(basketId).sortBy('id')).at(-1)?.analysis ?? null;
 /** Of the scan or the analysis: its id. */

@@ -21,6 +21,7 @@ import { basketVolatility } from '../business/plan';
 import {
   correlation,
   inTurns,
+  lost,
   measures,
   pick,
   placesIn,
@@ -38,21 +39,25 @@ import { INDUSTRIES } from './industries';
 import { saved, type Run } from './jobs';
 import { note } from './logs';
 import {
+  FIRST_TEMPLATE,
   MARKETS,
+  marketSymbol,
   ownSymbol,
   place,
   stockScript,
+  symbolThere,
   todayIn,
-  yahooSymbol,
   type Market as Exchange,
 } from './markets';
 import { FIGURES, Market, marketOf, type Rates } from './market';
 import { FIRST, readPlan, rulesOf, type Rules } from './plans';
 import { refresh } from './prices';
+import * as sources from './sources';
 import * as store from './store';
 import { catchUp } from './sync';
-import * as yahoo from './yahoo';
 
+/** Companies of one market: when most of so many can't be read, its source is out of reach. */
+const SOME = 10;
 /** At searches that let enough companies pass. */
 const TRIES = 3;
 /** Companies that pass, for each stock wanted. */
@@ -84,7 +89,7 @@ async function basketOf(id: number): Promise<{ b: store.Basket; home: Exchange }
 // --- what a scan looks for
 
 /** `rate`: what one unit of the market's money is worth in the basket's, in which the filters are. */
-const askedOfYahoo = (a: rules.Angle, rate = 1): yahoo.Wanted => ({
+const askedIn = (a: rules.Angle, rate = 1): sources.Wanted => ({
   ...a,
   filters: a.filters.map(f => {
     const own = (x: number | null) => (x === null || f.field !== 'market_cap' ? x : x / rate);
@@ -105,7 +110,7 @@ export function check(b: store.Basket, r: Rules): void {
     throw new Refused(
       'Add a filter, a sector or an industry first: the scan needs to know what belongs in this basket'
     );
-  for (const a of r.angles) yahoo.query(MARKETS[b.currency], askedOfYahoo(a));
+  for (const a of r.angles) sources.check(a);
 }
 
 /** `own`: the user's own search; null when Claude sets them from the bio, and then those that it set stay. */
@@ -149,10 +154,14 @@ async function heldNames(b: store.Basket): Promise<string[]> {
   return rows.map(x => `${known.get(x.symbol)!.name || 'name unknown'} (${x.symbol})`);
 }
 
-const screen = (run: Run, m: Exchange, x: yahoo.Wanted) =>
-  run.once(`screen ${m.code} ${JSON.stringify(x)}`, () => yahoo.screen(m, x));
+const screen = (run: Run, m: Exchange, x: sources.Wanted) => {
+  sources.check(x);
+  return run.once(`screen ${m.code} ${JSON.stringify(x)}`, () =>
+    sources.sourcesOf(m).screener.screen(m, x)
+  );
+};
 const rateOf = (run: Run, of: string, to: string) =>
-  run.once(`rate ${of} ${to}`, () => yahoo.rate(of, to));
+  run.once(`rate ${of} ${to}`, () => sources.rate(of, to));
 
 /** Of these markets. */
 async function ratesOf(run: Run, b: store.Basket, codes: Iterable<string>): Promise<Rates> {
@@ -184,7 +193,7 @@ async function fromBio(
       held,
       market: places.map(c => c.market).join('; '),
       currency: b.currency,
-      fields: yahoo.ABOUT,
+      fields: sources.FIELDS,
       industries: INDUSTRIES,
       tried,
     });
@@ -195,7 +204,7 @@ async function fromBio(
     for (const angle of rules.usable(answer))
       try {
         for (const c of places) {
-          const { found } = await screen(run, c, askedOfYahoo(angle, rates[c.code]));
+          const { found } = await screen(run, c, askedIn(angle, rates[c.code]));
           for (const s of found.keys()) passed.add(s);
         }
         angles.push(angle);
@@ -220,7 +229,7 @@ async function fromBio(
 
 // --- reading the markets
 
-/** One reads at a time, over all baskets and tabs: Yahoo refuses who asks too much. */
+/** One reads at a time, over all baskets and tabs: a source refuses who asks too much. */
 const alone = <T>(work: () => Promise<T>): Promise<T> =>
   navigator.locks.request('stock-baskets yahoo', work) as Promise<T>;
 
@@ -230,24 +239,51 @@ async function readAll(
   symbols: readonly string[],
   at: (s: string) => Exchange,
   done?: (ready: number) => void
-): Promise<yahoo.Company[]> {
-  const out: yahoo.Company[] = [];
+): Promise<sources.Company[]> {
+  const out: sources.Company[] = [];
   let before = 0;
   for (const c of new Set(symbols.map(at))) {
     const some = symbols.filter(s => at(s) === c);
     const start = before;
     out.push(
-      ...(await run.once(`read ${c.code}`, () => yahoo.candidates(c, some, n => done?.(start + n))))
+      ...(await run.once(`read ${c.code}`, () =>
+        sources.companies(c, some, n => done?.(start + n))
+      ))
     );
     before = out.length;
   }
   return out;
 }
 
-/** A refusal of Yahoo must not look like a poor market. */
-function enough(got: number, read: number, wanted: number, of = wanted) {
+/** A refusal of a source must not look like a poor market. */
+function enough(got: number, read: number, wanted: number, of = wanted, where = '') {
   if (got * 2 < of)
-    throw new Error(`Yahoo gave data for only ${read} of ${wanted} companies. Try again later`);
+    throw new Error(
+      `There is data for only ${read} of ${wanted} companies${where}. Try again later`
+    );
+}
+
+/** What each market's source stopped giving since the last scan that lacked nothing, in words. Throws when no pick can do without it. */
+async function missing(b: store.Basket, market: Market): Promise<string[]> {
+  const whole = (await store.scans(b.id)).filter(
+    x => x.format === FORMAT && !(x as LastScan).missing?.length
+  );
+  const before = (whole.at(-1) as LastScan | undefined)?.stocks ?? [];
+  const out: string[] = [];
+  for (const m of Object.values(MARKETS)) {
+    const now = market.rows.filter(x => market.exchange(x.symbol) === m);
+    const { figures, needed } = lost(before, now, market.strategy);
+    if (!figures.length) continue;
+    const { name } = sources.sourcesOf(m).fundamentals;
+    const text = `${m.market}: ${name} no longer gives ${figures.join(', ')} for most companies`;
+    if (needed.length)
+      throw new Error(
+        `${text}. A scan needs ${needed.join(', ')}, so nothing was changed. Try again later, or take that market out of the basket`
+      );
+    note('Scans', `${b.name}: ${text}`, { level: 'WARNING' });
+    out.push(text);
+  }
+  return out;
 }
 
 /** How much each index of the basket moves, in % a year. */
@@ -255,7 +291,7 @@ const indexMoves = (run: Run, b: store.Basket) =>
   Promise.all(
     b.indexes.map(async ({ symbol, name }) => {
       const closes = await run
-        .once(`index ${symbol}`, () => yahoo.indexCloses(symbol))
+        .once(`index ${symbol}`, () => sources.indexCloses(symbol))
         .catch(() => new Map()); // only for a figure beside the others
       return { name, volatility: volatility([...returns(closes).values()]) };
     })
@@ -277,7 +313,7 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
     byAngle.set(a.name, mineOf);
     for (const c of places) {
       run.step(`Screening ${c.market}`);
-      const { total, found } = await screen(run, c, askedOfYahoo(a, rates[c.code]));
+      const { total, found } = await screen(run, c, askedIn(a, rates[c.code]));
       passed += total;
       for (const s of found.keys()) {
         if (!of.has(s)) of.set(s, c);
@@ -297,11 +333,11 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
     lists.map(some =>
       some.filter(([s, name]) => single.has(s) && !taken.has(plain(name))).map(([s]) => s)
     ),
-    yahoo.MOST
+    sources.MOST
   );
   if (!screened.length && !mine.own.size)
     throw new Refused('No stock passes these filters. Loosen one');
-  // the basket's own are scored too, whether or not they pass; only stocks can be known to Yahoo
+  // the basket's own are scored too, whether or not they pass; only stocks can be known to a source
   const known = await store.assets(b.id);
   const extra = [...mine.own].filter(([, name]) => isStock(known.get(name)!)).map(([s]) => s);
   for (const s of extra) of.set(s, mine.exchange(s));
@@ -320,7 +356,14 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
   const there = new Set(screened);
   const got = read.filter(x => x.closes.size && there.has(x.symbol)).length;
   enough(got, read.length, wanted.length, screened.length);
+  for (const c of places) {
+    const asked = screened.filter(x => of.get(x) === c);
+    const came = read.filter(x => x.closes.size && there.has(x.symbol) && of.get(x.symbol) === c);
+    if (asked.length >= SOME)
+      enough(came.length, came.length, asked.length, asked.length, ` in ${c.market}`);
+  }
   const market = await marketOf(b, rates, read);
+  const lacks = await missing(b, market);
   for (const x of market.rows)
     x.angles = [...byAngle].filter(([, symbols]) => symbols.has(x.symbol)).map(([name]) => name);
   const about = {
@@ -331,6 +374,7 @@ async function readMarkets(run: Run, b: store.Basket, r: Rules, rates: Rates) {
     strategy: mine.strategy,
     angles,
     read: read.length,
+    missing: lacks,
     not_compared: [...mine.own].filter(([s]) => !market.found.has(s)).map(([, name]) => name),
     indexes: await indexMoves(run, b),
   };
@@ -542,15 +586,11 @@ async function keep(market: Market, home: Exchange, cases: Map<string, Case>, pi
   for (const s of picks) {
     if (market.own.has(s)) continue;
     const at = market.exchange(s);
-    const symbol = ownSymbol(
-      home,
-      at,
-      at.suffix && s.endsWith(at.suffix) ? s.slice(0, -at.suffix.length) : s
-    );
+    const symbol = ownSymbol(home, at, symbolThere(at, s));
     market.own.set(s, symbol);
     if (known.has(symbol)) continue;
     const { name } = market.by.get(s)!;
-    const script = stockScript(home, 'yahoo', symbol);
+    const script = stockScript(home, FIRST_TEMPLATE, symbol);
     await store.addAsset(id, { symbol, name, kind: 'Stock', script }, market.today);
     cases.set(s, { ...cases.get(s)!, found: true });
   }
@@ -591,7 +631,11 @@ function shown(market: Market, r: Row) {
 }
 
 /** What the page and an analysis read of a saved scan. */
-type LastScan = Saved & { stocks: (Row & { currency: string })[] };
+type LastScan = Saved & {
+  stocks: (Row & { currency: string })[];
+  /** see `missing`; not in the first scans */
+  missing?: string[];
+};
 
 export async function lastScan(id: number): Promise<LastScan | null> {
   const x = await store.lastScan(id);
@@ -613,7 +657,7 @@ export async function onTheWhole(id: number) {
  * What was read, scored against the companies of the last scan: the basket's own are too few to rank. Without a scan the scores
  * are unknown.
  */
-async function againstLast(b: store.Basket, rates: Rates, found: yahoo.Company[], only = '') {
+async function againstLast(b: store.Basket, rates: Rates, found: sources.Company[], only = '') {
   const mine = new Set(found.map(x => x.symbol));
   const peers = ((await lastScan(b.id))?.stocks ?? [])
     .filter(x => Object.keys(x.scores).length && !mine.has(x.symbol))
@@ -675,7 +719,7 @@ export async function analyze(run: Run): Promise<void> {
 /** Only the check of one stock of the basket, with today's news and price. */
 export async function checkOne(run: Run): Promise<void> {
   const { b, home } = await basketOf(run.id);
-  const s = yahooSymbol(home, run.symbol);
+  const s = marketSymbol(home, run.symbol);
   const { market: c } = place(home, run.symbol);
   run.step('Waiting for another scan');
   const market = await alone(async () => {
@@ -695,11 +739,12 @@ export async function checkOne(run: Run): Promise<void> {
 
 // --- one company
 
-/** What a company does and its figures as Yahoo has them now, beside the medians of its sector in the last scan. */
+/** What a company does and its figures as they are now, beside the medians of its sector in the last scan. */
 export async function company(b: store.Basket, symbol: string) {
   const home = MARKETS[b.currency];
-  const [found] = await yahoo.candidates(place(home, symbol).market, [yahooSymbol(home, symbol)]);
-  if (!found) throw new Refused(`Yahoo gave no figures for ${symbol}`);
+  const { market } = place(home, symbol);
+  const [found] = await sources.companies(market, [marketSymbol(home, symbol)]);
+  if (!found) throw new Refused(`There are no figures for ${symbol}`);
   const f = found.figures;
   const last = await lastScan(b.id);
   const same: Measures[] = (last?.stocks ?? [])
@@ -708,6 +753,7 @@ export async function company(b: store.Basket, symbol: string) {
   const known = FIGURES.filter(k => k !== 'results_expected').map(k => [k, f[k] ?? null]);
   return {
     at: store.now(),
+    source: sources.sourcesOf(market).fundamentals.name,
     sector: f.sector || '',
     industry: f.industry || '',
     business: f.business || '',

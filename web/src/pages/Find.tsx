@@ -266,6 +266,12 @@ function Results({ b, f, s, reload }: { b: Basket; f: Finder; s: Scan; reload: (
   };
   return (
     <>
+      {s.missing?.map(x => (
+        <Alert key={x} severity="warning">
+          {x}. The scores were made without that, so they can't be compared with those of earlier
+          scans.
+        </Alert>
+      ))}
       {s.bio_error && (
         <Alert severity="warning">
           Not all of the best were compared with the bio: {s.bio_error}. Some may not belong here.

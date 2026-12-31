@@ -13,7 +13,7 @@ advises, the user buys and sells by hand at their own broker and records it here
 |---|---|---|
 | Business | `web/src/business/` | figures, scoring, picking, what to do |
 | Claude's questions | `web/src/advisor/` | what Claude is asked, one file per question |
-| Technical | `web/src/local/` | database, sync, prices, Yahoo, Claude, alerts, backups, logs; `routes.ts` answers the pages |
+| Technical | `web/src/local/` | database, sync, prices, sources of figures, Claude, alerts, backups, logs; `routes.ts` answers the pages |
 | UI | `web/src/`, `pages/` | pages draw what the routes answer |
 | Claude's tools | `mcp/` | the way from Claude Code to the open page |
 

@@ -78,6 +78,8 @@ function chart(symbol: string) {
 }
 const returns: Record<string, number> = { 'A.NS': 0.3, 'B.NS': 0.2, 'HELD.NS': 0.1 };
 
+/** What a search finds. */
+let listed: string[];
 let open: boolean;
 /** With no lock of an earlier page. */
 function openPage() {
@@ -107,6 +109,7 @@ beforeEach(async () => {
   askedClaude.length = 0;
   vi.stubGlobal('location', { origin: 'http://127.0.0.1:8770' });
   asked = [];
+  listed = ['A.NS', 'B.NS'];
   claude = { belongs: { out: [] }, opinion: fits, holding: stands, comparison: shares() };
   const yahoo = (given: object) => {
     const x = given as Record<string, string & string[]>;
@@ -132,8 +135,8 @@ beforeEach(async () => {
       return { quoteSummary: { result } };
     }
     if (x.call === 'screen') {
-      const quotes = ['A.NS', 'B.NS'].map(symbol => ({ symbol, longName: symbol[0] }));
-      return { finance: { result: [{ total: 2, quotes }] } };
+      const quotes = listed.map(symbol => ({ symbol, longName: symbol[0] }));
+      return { finance: { result: [{ total: listed.length, quotes }] } };
     }
     throw new NoAnswer(`Not made up: ${x.call}`);
   };
@@ -295,15 +298,49 @@ test('Claude out of reach changes nothing', async () => {
   expect(await finder.onTheWhole(1)).toEqual(before[2]);
 });
 
-test('Yahoo out of reach is no result', async () => {
+test('a source out of reach is no result', async () => {
   const usual = vi.mocked(runner).getMockImplementation()!;
   vi.mocked(runner).mockImplementation(async (path, body) => {
     if ((body as { call?: string })?.call === 'quote')
       throw new NoAnswer('Yahoo answered 429', 502);
     return usual(path, body);
   });
-  expect(await go('scan')).toContain('Yahoo gave data for only 0 of 3 companies');
+  expect(await go('scan')).toContain('There is data for only 0 of 3 companies');
   expect(await db.scans.count()).toBe(0);
+});
+
+test('a figure that the source stopped giving is told, and a score that is gone stops the scan', async () => {
+  listed = ['C', 'D', 'E', 'F', 'G', 'H'].map(s => `${s}.NS`);
+  for (const s of listed) returns[s] = 0.2;
+  expect(await go('scan')).toBe('');
+  const first = (await finder.lastScan(1))!;
+  expect(first.missing).toEqual([]);
+  const usual = vi.mocked(runner).getMockImplementation()!;
+  let without: string[] = [];
+  vi.mocked(runner).mockImplementation(async (path, body) => {
+    const out = await usual(path, body);
+    if ((body as { call?: string })?.call !== 'summary') return out;
+    const [parts] = (out as { quoteSummary: { result: Record<string, object>[] } }).quoteSummary
+      .result;
+    for (const part of Object.values(parts))
+      for (const k of without) delete (part as Record<string, unknown>)[k];
+    return out;
+  });
+  without = ['enterpriseToEbitda'];
+  // told again by the next one: it is compared with the last scan that lacked nothing
+  for (let i = 0; i < 2; i++) {
+    expect(await go('scan')).toBe('');
+    expect((await finder.lastScan(1))!.missing).toEqual([
+      'India, NSE: Yahoo no longer gives EV to EBITDA for most companies',
+    ]);
+  }
+  const [stocks, scans] = [await inBasket(), await db.scans.count()];
+  without = ['returnOnEquity', 'operatingMargins'];
+  expect(await go('scan')).toContain('A scan needs quality score, so nothing was changed');
+  expect([await inBasket(), await db.scans.count()]).toEqual([stocks, scans]);
+  without = [];
+  expect(await go('scan')).toBe('');
+  expect((await finder.lastScan(1))!.missing).toEqual([]);
 });
 
 test('news changes the verdict and never the prices', async () => {

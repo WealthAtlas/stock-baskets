@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays } from './days';
 import {
   correlation,
+  lost,
   measures,
   percentile,
   pick,
@@ -94,6 +95,43 @@ describe('the measures', () => {
     expect(found.pe).toBeCloseTo(14, 9);
     expect(found.roe).toBe(4);
     expect(sectorMedians([...some.slice(0, 7), loss])).not.toHaveProperty('pe'); // 7 are too few
+  });
+});
+
+describe('what a source stopped giving', () => {
+  const weights = { value: 1, quality: 1, growth: 0, trend: 1 };
+  const rows = (n: number, more: (i: number) => Figures = () => ({}), from = 0) =>
+    score(
+      Array.from({ length: n }, (_, i) => stock(`S${i + from}`, 2, more(i))),
+      NONE,
+      NONE
+    );
+  const none = { figures: [], needed: [] };
+
+  it('is a figure that at least half of the same companies lost', () => {
+    const lacks = (n: number) => rows(6, i => (i < n ? { roe: null } : {}));
+    expect(lost(rows(6), lacks(2), weights)).toEqual(none);
+    expect(lost(rows(6), lacks(3), weights)).toEqual({ figures: ['return on equity'], needed: [] });
+  });
+
+  it('is not one that they never had, that others lack, or that a few lost', () => {
+    const bank = () => ({ ev_to_ebitda: null });
+    expect(lost(rows(6, bank), rows(6, bank), weights)).toEqual(none);
+    expect(lost(rows(6), rows(6, bank, 6), weights)).toEqual(none);
+    expect(lost(rows(4), rows(4, bank), weights)).toEqual(none);
+  });
+
+  it('stops a scan when a score that counts or the price is gone', () => {
+    const growth = () => ({ sales_growth_quarter: null, profit_growth_quarter: null });
+    expect(lost(rows(6), rows(6, growth), weights).needed).toEqual([]);
+    expect(lost(rows(6), rows(6, growth), { ...weights, growth: 1 }).needed).toEqual([
+      'growth score',
+    ]);
+    const priceless = () => ({ price: null });
+    expect(lost(rows(6), rows(6, priceless), weights)).toEqual({
+      figures: ['price'],
+      needed: ['price'],
+    });
   });
 });
 

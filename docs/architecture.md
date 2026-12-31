@@ -55,9 +55,10 @@ subject: a second one gets its own file and a row here.
 | Backups | | `backup` |
 | Sync with other devices: what is in it, putting it in place, when | | `sync`, `work`; `docs/sync.md` |
 | The runner and its code; a program run on the Mac | | `net`; `programs` |
+| Which source answers for a market; another source | | `sources` |
 | Yahoo: its addresses and session; what its answers mean | | `yahooCalls`; `yahoo` |
 | Prices: when asked, running a script, a template | `upload` | `prices`, `scripts`, `configs/run-script.mjs`, `configs/scripts/` |
-| A scan: searches, order of the steps | `ranking` (score, shortlist, pick) | `finder`, `yahoo`, `market` |
+| A scan: searches, order of the steps | `ranking` (score, shortlist, pick) | `finder`, `sources`, `market` |
 | Going on with a scan after the page was closed | | `jobs` |
 | The prices and day to act at: what is allowed, reached, kept | `case` | `store` |
 | What to do now: sell, trim, buy, amounts, limits | `plan`, `today` | `plans` |
@@ -247,6 +248,27 @@ flowchart LR
 - **Time:** 3 minutes 15 seconds for 251 companies in three markets and 15 checks, at effort `medium` (one scan, 29 December 2026): reading 40 s, checks 2 minutes.
 - **The command that runs Claude** is written on the Settings page; `local/claude.ts` adds the arguments that leave it web search and nothing else. It names its provider: `claude-personal` alone uses the one that was used last, and on 29 December 2026 that was not Anthropic.
 
+## Where the figures come from
+
+Yahoo is only a source. It is no official API: it may break, lack a market or put figures behind a paywall. So `local/sources.ts` says for each market who answers, and the rest of the app names no source.
+
+| Kind | Gives | Today |
+|---|---|---|
+| `screener` | Stocks that pass a search; every stock of a market | Yahoo, all markets |
+| `fundamentals` | The figures of a company | Yahoo, all markets |
+| `history` | Two years of adjusted closes and the money traded, for a scan | Yahoo, all markets |
+| `rate`, `indexCloses` | Exchange rates, how much an index moves | Yahoo, for no single market |
+| Prices of what is in a basket | Each stock's own script, not `sources.ts` | The Yahoo template, until the user changes it |
+
+- **Another source** is a file like `yahoo.ts` and a changed line in `SOURCES`. It speaks the app's names: the fields of `FIELDS`, the figures of `ranking.ts`, percent, null for unknown.
+- **Symbols are the app's own** (`marketSymbol`: RELIANCE.NS, VOD.L, AAPL), as baskets and saved scans have them. They are the same as Yahoo's, so nothing is translated today; a source with others does it in its own file.
+- **Still Yahoo's:** the symbols of indexes, saved in baskets, and the names of sectors and industries. Changing them would change saved data for no gain while there is one source.
+- **No setting, and no change of source by itself.** Two sources work out the same figure differently, which would move scores without anything having changed at the companies.
+- **A source that stops giving something is noticed** (`lost` in `ranking.ts`, `missing` in `finder.ts`). A scan is compared, market by market, with the last one that lacked nothing, over the companies that both read.
+  A figure is gone when at least half of 5 or more companies that had it lack it now. The page then says so, at every scan until it is back. When a price, the money traded or a score that counts is gone,
+  the scan stops and changes nothing: it would take out earlier picks for no reason. It stops too when most companies of one market can't be read.
+  Not noticed: a first scan, one whose searches find other companies than before, and an analysis or a check of one stock.
+
 ## Analyzing a basket
 
 "Analyze" under "What to do" (`analyze` in `local/finder.ts`): is what is there still right? Find stocks asks what else could be bought, and has to check what is held too, to compare. So What to do shows what Claude said of the whole in whichever ran last (`onTheWhole`), and the Find stocks tab shows only what was not held.
@@ -261,7 +283,7 @@ flowchart LR
 - **Markets and indexes belong to the basket.** What a new one starts with, and the indexes offered first, are in `local/markets.ts`. Any other symbol is tried before it is saved.
   The prices of an index are kept under its symbol and the basket's currency, so each one brings its own history and they never mix.
   A basket has 0 to 5 (`indexes` of the basket). The chart has every day on which one of them has a close; without any, the days of the stocks.
-- `local/stocks.ts`: every stock of a market with its name, for suggestions while typing. Read from Yahoo's screener (5 to 10 seconds) once a week, kept in the database.
+- `local/stocks.ts`: every stock of a market with its name, for suggestions while typing. Read from the market's screener (`sources.ts`; 5 to 10 seconds) once a week, kept in the database.
 - **The pages are about stocks only.** A stock is chosen from that list and gets the Yahoo script by itself. Another script can be set under "Edit" on the stock's page. A buy of a stock that is
   not in the basket adds it in the same save.
 

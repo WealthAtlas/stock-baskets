@@ -34,7 +34,7 @@ const NAMES = Object.keys(SCORES) as Score[];
 /** Compared with all candidates; the others with their own sector. */
 const WITH_ALL: readonly Score[] = ['trend'];
 
-/** What Yahoo says of a stock. Null, or not there, is unknown. */
+/** What the source says of a stock. Null, or not there, is unknown. */
 export type Figures = Record<string, number | string | null | undefined>;
 
 export interface Candidate {
@@ -238,7 +238,13 @@ export function percentile(x: number, among: readonly number[]): number {
   return (100 * (below + (equal - 1) / 2)) / (among.length - 1);
 }
 
-/** A score is known when at least half of its measures are; the whole one when all that count are. */
+/** A score is known when at least half of its measures are. */
+function canScore(m: Measures, name: Score): boolean {
+  const parts = Object.keys(SCORES[name]);
+  return parts.filter(k => (m[k] ?? null) !== null).length * 2 >= parts.length;
+}
+
+/** The whole one is known when all that count are. */
 function giveScores(rows: readonly Row[], weights: Partial<Record<Score, number>>): void {
   for (const name of NAMES) {
     const parts = Object.entries(SCORES[name]);
@@ -261,8 +267,7 @@ function giveScores(rows: readonly Row[], weights: Partial<Record<Score, number>
         got.get(r)!.push(moreIsBetter ? p : 100 - p);
       }
     }
-    for (const [r, mine] of got)
-      r.scores[name] = mine.length * 2 >= parts.length ? mean(mine) : null;
+    for (const [r, mine] of got) r.scores[name] = canScore(r.measures, name) ? mean(mine) : null;
   }
   const count = NAMES.map(name => [name, weights[name] ?? 0] as const).filter(([, w]) => w > 0);
   const whole = sum(count.map(([, w]) => w));
@@ -281,6 +286,61 @@ function unfit(c: Candidate, m: Measures): string {
   if (m.return_12m === null || m.volatility === null) return 'Less than a year of prices';
   if (m.turnover === null || m.turnover < c.min_turnover) return 'Too little traded';
   return '';
+}
+
+/** Companies that had a figure: of fewer nothing can be said. */
+const FEW = 5;
+/** The figures that a pick depends on, as the pages call them. */
+const TOLD: Record<string, string> = {
+  earnings_yield: 'P/E',
+  book_yield: 'price to book',
+  ebitda_yield: 'EV to EBITDA',
+  cash_yield: 'cash yield',
+  roe: 'return on equity',
+  operating_margin: 'operating margin',
+  debt_to_equity: 'debt to equity',
+  sales_growth_quarter: 'sales growth',
+  profit_growth_quarter: 'profit growth',
+  return_12m: '12 months of prices',
+  return_6m: '6 months of prices',
+  above_200d: '200 days of prices',
+  turnover: 'money traded',
+};
+
+/**
+ * What a source stopped giving: figures that at least half of the companies that had them in `before` lack in `now`. Only the same
+ * companies are compared, because another search finds others, and a bank never had an EV to EBITDA. `needed`: what no pick can
+ * do without, because every stock is unfit or without a score then.
+ */
+export function lost(
+  before: readonly Row[],
+  now: readonly Row[],
+  weights: Partial<Record<Score, number>>
+): { figures: string[]; needed: string[] } {
+  const later = new Map(now.map(r => [r.symbol, r]));
+  const both = before.flatMap(r => {
+    const x = later.get(r.symbol);
+    return x ? [[r, x] as const] : [];
+  });
+  const isLost = (has: (r: Row) => boolean) => {
+    const had = both.filter(([r]) => has(r));
+    return had.length >= FEW && had.filter(([, r]) => has(r)).length * 2 <= had.length;
+  };
+  const noPrice = isLost(r => r.price !== null);
+  const gone = Object.keys(TOLD).filter(k => isLost(r => (r.measures[k] ?? null) !== null));
+  const scores = NAMES.filter(name => weights[name] && isLost(r => canScore(r.measures, name)));
+  return {
+    figures: [
+      ...(noPrice ? ['price'] : []),
+      ...(isLost(r => !!r.sector) ? ['sector'] : []),
+      ...gone.map(k => TOLD[k]),
+    ],
+    needed: [
+      ...(noPrice ? ['price'] : []),
+      ...(gone.includes('turnover') ? ['money traded'] : []),
+      ...scores.map(name => `${name} score`),
+    ],
+  };
 }
 
 /** Of the daily returns in the last year. Null when they have too few days in common. */

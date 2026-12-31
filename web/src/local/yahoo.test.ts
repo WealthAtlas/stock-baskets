@@ -1,7 +1,8 @@
 /** On answers saved from Yahoo on 29 and 30 December 2026. */
 import { expect, test } from 'vitest';
 import { MARKETS } from './markets';
-import { FIELDS, history, merge, query, read } from './yahoo';
+import { check, type Wanted } from './sources';
+import { FIELDS, merge, query, read, readChart } from './yahoo';
 
 const none = { filters: [], sectors: [], industries: [] };
 
@@ -59,13 +60,13 @@ test('closes are adjusted, one for each day, and a day without a price is left o
       adjclose: [{ adjclose: [100, null, 120, 130] }],
     },
   };
-  const { closes, turnover } = history(chart, false);
+  const { closes, turnover } = readChart(chart, false);
   expect([...closes]).toEqual([
     ['2026-12-28', 100],
     ['2026-12-30', 130],
   ]);
   expect(turnover).toBe((1000 + 13000) / 2);
-  expect(history(chart, true).turnover).toBe(70);
+  expect(readChart(chart, true).turnover).toBe(70);
 });
 
 test("a search becomes Yahoo's question, and a wrong one says what there is", () => {
@@ -79,12 +80,11 @@ test("a search becomes Yahoo's question, and a wrong one says what there is", ()
       is('region', 'in'),
       any(is('exchange', 'NSI')),
       any(any(is('sector', 'Industrials')), any(is('industry', 'Auto Parts'))),
-      { operator: 'GTE', operands: [FIELDS.pe[0], 5] },
-      { operator: 'LTE', operands: [FIELDS.pe[0], 25] },
+      { operator: 'GTE', operands: [FIELDS.pe, 5] },
+      { operator: 'LTE', operands: [FIELDS.pe, 25] },
     ],
   });
-  const ask = (more: Partial<Parameters<typeof query>[1]>) => () =>
-    query(MARKETS.USD, { ...none, ...more });
+  const ask = (more: Partial<Wanted>) => () => check({ ...none, ...more });
   expect(ask({ filters: [{ field: 'luck', min: 1, max: null }] })).toThrow('No such filter');
   expect(ask({ filters: [{ field: 'pe', min: null, max: null }] })).toThrow('needs a min');
   expect(ask({ sectors: ['Shops'] })).toThrow('No such sector');

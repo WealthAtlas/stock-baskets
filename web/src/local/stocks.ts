@@ -1,39 +1,16 @@
 /**
- * Every stock of a market by name, so that a symbol can be found while typing. From Yahoo's screener, kept in the database and
- * read again when it is a week old. When Yahoo doesn't answer, the old list stays in use.
+ * Every stock of a market by name, so that a symbol can be found while typing. From the screener of sources.ts, kept in the database and
+ * read again when it is a week old. When that doesn't answer, the old list stays in use.
  */
 import { db, type Index } from './db';
 import { call, note } from './logs';
 import { MARKETS, markets, ownSymbol, place, type Market } from './markets';
-import { ask, MOST, query } from './yahoo';
+import { sourcesOf } from './sources';
 
 const WEEK = 7 * 86_400_000;
 /** After a failure. */
 const AGAIN = 600_000;
 const failed = new Map<string, number>();
-
-/** In the currency of the market, the largest first. */
-async function readAll(m: Market): Promise<Index[]> {
-  const out = new Map<string, string>();
-  for (let offset = 0; ; offset += MOST) {
-    const { total, quotes } = await ask(
-      query(m, { filters: [], sectors: [], industries: [] }),
-      offset
-    );
-    for (const x of quotes) {
-      const name = x.longName || x.shortName;
-      const currency = x.currency === 'GBp' ? 'GBP' : x.currency;
-      if (name && currency === m.code && x.quoteType === 'EQUITY' && !out.has(x.symbol))
-        out.set(x.symbol, name);
-    }
-    if (offset + MOST >= total || !quotes.length) break;
-  }
-  if (!out.size) throw new Error("Yahoo's list is empty");
-  return [...out].map(([symbol, name]) => ({
-    symbol: m.suffix && symbol.endsWith(m.suffix) ? symbol.slice(0, -m.suffix.length) : symbol,
-    name,
-  }));
-}
 
 /** Takes up to 15 seconds when there is no list yet. */
 export const allIn = async (m: Market): Promise<Index[]> =>
@@ -42,10 +19,11 @@ export const allIn = async (m: Market): Promise<Index[]> =>
     const now = Date.now();
     if (old && (now - old.at < WEEK || now - (failed.get(m.code) ?? 0) < AGAIN)) return old.rows;
     try {
+      const { name, all } = sourcesOf(m).screener;
       const rows = await call(
-        'Yahoo',
+        name,
         `every stock in ${m.code}`,
-        () => readAll(m),
+        () => all(m),
         x => `${x.length} stocks`
       );
       await db.lists.put({ code: m.code, at: now, rows });
@@ -73,7 +51,7 @@ export async function search(home: Market, typed: string, codes: string[], most 
     }
   if (problem && !lists.length) throw problem;
   if (problem)
-    note('Yahoo', `A list of stocks is missing: ${String(problem)}`, { level: 'WARNING' });
+    note('Prices', `A list of stocks is missing: ${String(problem)}`, { level: 'WARNING' });
   // in turn from each market: every list has its largest company first
   const longest = Math.max(0, ...lists.map(x => x.length));
   const mixed = Array.from({ length: longest }, (_, i) =>

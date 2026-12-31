@@ -10,13 +10,10 @@ export interface Market {
   timezone: string;
   /** it opens and closes, there */
   hours: readonly [string, string];
-  /** what Yahoo puts behind the exchange's symbol */
+  /** ends the symbol of a stock there, in a scan and in a basket of another currency; the US has none */
   suffix: string;
   /** Yahoo's symbol -> label, the first is the default */
   indexes: Record<string, string>;
-  /** of Yahoo's screener */
-  region: string;
-  exchanges: readonly string[];
   /** money traded on a usual day: a stock with less is not picked */
   min_turnover: number;
   /** the markets that a new basket buys in, by their currency */
@@ -34,8 +31,6 @@ export const MARKETS: Record<string, Market> = {
     hours: ['09:00', '17:30'],
     suffix: '.DE',
     indexes: { '^GDAXI': 'DAX', '^STOXX50E': 'Euro Stoxx 50', '^STOXX': 'Stoxx Europe 600' },
-    region: 'de',
-    exchanges: ['GER'],
     min_turnover: 1_000_000,
     start_with: ['EUR'],
     only_market: true,
@@ -54,8 +49,6 @@ export const MARKETS: Record<string, Market> = {
       '^FTMC': 'FTSE 250',
       '^FTLC': 'FTSE 350',
     },
-    region: 'gb',
-    exchanges: ['LSE'],
     min_turnover: 1_000_000,
     start_with: ['GBP', 'USD', 'EUR'],
     only_market: false,
@@ -84,8 +77,6 @@ export const MARKETS: Record<string, Market> = {
       '^CNXMETAL': 'Nifty Metal',
       '^CNXPHARMA': 'Nifty Pharma',
     },
-    region: 'in',
-    exchanges: ['NSI'],
     min_turnover: 50_000_000,
     start_with: ['INR'],
     only_market: false,
@@ -105,8 +96,6 @@ export const MARKETS: Record<string, Market> = {
       '^MID': 'S&P MidCap 400',
       '^RUT': 'Russell 2000',
     },
-    region: 'us',
-    exchanges: ['NMS', 'NGM', 'NCM', 'NYQ', 'ASE'],
     min_turnover: 5_000_000,
     start_with: ['USD'],
     only_market: false,
@@ -157,10 +146,10 @@ const fill = (template: string, symbol: string) =>
 const convertTo = (code: string) => convert.replaceAll('__CURRENCY__', code);
 
 /** Ends the symbol of a stock in a basket of another currency: ASME.DE, VOD.US. */
-const tagOf = (m: Market) => m.suffix || `.${m.region.toUpperCase()}`;
+const tagOf = (m: Market) => m.suffix || '.US';
 
-/** What Yahoo calls a stock of this market: RELIANCE is RELIANCE.NS, BRK.B is BRK-B, BP. is BP.L. */
-function yahooOf(m: Market, typed: string): string {
+/** The symbol of a stock in all markets: RELIANCE is RELIANCE.NS, BRK.B is BRK-B, BP. is BP.L. */
+function withMarket(m: Market, typed: string): string {
   const s = typed.trim().toUpperCase();
   if (m.suffix && (s.endsWith(m.suffix) || s.endsWith('.BO'))) return s;
   return s.replace(/\.+$/, '').replaceAll('.', '-') + m.suffix;
@@ -177,28 +166,38 @@ export function place(home: Market, symbol: string): { market: Market; there: st
   return { market: home, there: removeSuffix(s, tagOf(home)) || s };
 }
 
+/** Without the market: VOD.L is VOD in London. */
+export const symbolThere = (m: Market, symbol: string) => removeSuffix(symbol, m.suffix);
+
 /** What a basket calls a stock: only one from another market says which. */
 export const ownSymbol = (home: Market, market: Market, symbol: string) =>
   market === home ? symbol : symbol + tagOf(market);
 
-export function yahooSymbol(home: Market, symbol: string): string {
+/**
+ * What a scan and every source call a stock, whatever basket it is in: RELIANCE.NS, VOD.L, AAPL. Saved in scans. Yahoo's are the
+ * same; a source that has others translates in its own file.
+ */
+export function marketSymbol(home: Market, symbol: string): string {
   const { market, there } = place(home, symbol);
-  return yahooOf(market, there);
+  return withMarket(market, there);
 }
 
 /** Yahoo's symbol of what a basket is compared with: an index (^GDAXI), or any stock or fund as a basket calls it. */
 export function indexSymbol(home: Market, typed: string): string {
   const s = typed.trim().toUpperCase();
-  return s.startsWith('^') || s in INDEXES ? s : yahooSymbol(home, s);
+  return s.startsWith('^') || s in INDEXES ? s : marketSymbol(home, s);
 }
 
 // --- scripts
+
+/** The template that a new stock gets. */
+export const FIRST_TEMPLATE = 'yahoo';
 
 /** A template for a stock of a basket. Yahoo's prices from another market are converted. */
 export function stockScript(home: Market, template: string, symbol: string): string {
   const { market, there } = place(home, symbol);
   if (template !== 'yahoo') return fill(template, there.trim().toUpperCase());
-  const script = fill('yahoo', yahooOf(market, there));
+  const script = fill('yahoo', withMarket(market, there));
   return market === home ? script : script + convertTo(home.code);
 }
 

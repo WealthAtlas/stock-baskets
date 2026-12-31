@@ -31,17 +31,19 @@ import * as logs from './logs';
 import { marketOf } from './market';
 import {
   currencies,
+  FIRST_TEMPLATE,
   INDEXES,
   indexScript,
   indexSymbol,
   MARKETS,
   markets,
+  marketSymbol,
   ownSymbol,
   place,
   stockScript,
+  symbolThere,
   TEMPLATES,
   todayIn,
-  yahooSymbol,
   type Market,
 } from './markets';
 import { codeState, NoAnswer, saveCode } from './net';
@@ -49,11 +51,11 @@ import { unread } from './news';
 import { angleOf, readPlan, rulesOf } from './plans';
 import { refresh } from './prices';
 import { run, ScriptError } from './scripts';
+import { FIELDS, figures, SECTORS } from './sources';
 import * as stocks from './stocks';
 import * as store from './store';
 import { away, state as syncState, sync } from './sync';
 import * as watch from './watch';
-import { ABOUT, figures, SECTORS } from './yahoo';
 
 /** More lines than that can't be read in a chart. */
 const MOST_INDEXES = 5;
@@ -187,7 +189,7 @@ async function stock(
     symbol: own,
     name: name || (await stocks.nameOf(home, own)),
     kind: 'Stock',
-    script: script ?? stockScript(home, 'yahoo', own),
+    script: script ?? stockScript(home, FIRST_TEMPLATE, own),
   };
 }
 
@@ -195,7 +197,7 @@ async function stock(
 async function inBasket(b: store.Basket, symbol: string): Promise<string> {
   const known = [...(await store.assets(b.id)).keys()];
   const home = MARKETS[b.currency];
-  const same = (s: string) => yahooSymbol(home, s) === yahooSymbol(home, symbol);
+  const same = (s: string) => marketSymbol(home, s) === marketSymbol(home, symbol);
   return known.find(s => s === symbol) ?? known.find(same) ?? '';
 }
 
@@ -480,12 +482,12 @@ async function showFinder({ id }: Asked) {
   const { home } = await find(id);
   return {
     rules: await rulesOf(id),
-    fields: ABOUT,
+    fields: FIELDS,
     sectors: SECTORS,
     industries: Object.values(INDUSTRIES).flat().sort(),
     job: await jobs.show(id),
     scan: await finder.lastScan(id),
-    added: [...(await store.assets(id)).keys()].map(s => yahooSymbol(home, s)),
+    added: [...(await store.assets(id)).keys()].map(s => marketSymbol(home, s)),
   };
 }
 
@@ -523,9 +525,7 @@ async function addFound({ id, symbol }: Asked) {
   const x = (await finder.lastScan(id))?.stocks.find(s => s.symbol === symbol);
   if (!x) throw new Refused(`${symbol} is not in the last scan`);
   const market = MARKETS[x.currency];
-  const { suffix } = market;
-  const there = suffix && symbol.endsWith(suffix) ? symbol.slice(0, -suffix.length) : symbol;
-  const own = ownSymbol(home, market, there);
+  const own = ownSymbol(home, market, symbolThere(market, symbol));
   const already = await inBasket(b, own);
   if (already) throw new Refused(`${already} is already in this basket`);
   const asset = await stock(b, own, x.name);
@@ -581,7 +581,7 @@ const ROUTES: Record<string, Route> = {
         about: x.split('\n')[0].replace(/^\/\/ /, ''),
         script: symbol ? stockScript(home, name, symbol) : x,
       }))
-      .sort((a, z) => Number(a.name !== 'yahoo') - Number(z.name !== 'yahoo'));
+      .sort((a, z) => Number(a.name !== FIRST_TEMPLATE) - Number(z.name !== FIRST_TEMPLATE));
   },
   'GET /stocks': ({ query }) =>
     stocks.search(
@@ -591,7 +591,7 @@ const ROUTES: Record<string, Route> = {
     ),
   /** For Claude Code: no page asks it. */
   'GET /figures': ({ query }) =>
-    figures(yahooSymbol(currencyOf(query.get('currency') ?? ''), query.get('symbol') ?? '')),
+    figures(currencyOf(query.get('currency') ?? ''), query.get('symbol') ?? ''),
   'POST /scripts/try': ({ body }) =>
     tryScript(text(body, 'script'), currencyOf(text(body, 'currency'))),
 

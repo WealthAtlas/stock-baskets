@@ -1,49 +1,48 @@
 /**
- * Yahoo's figures and screener, through the wealth-runner: the only file that knows the names in its answers. Not an official API: it can
+ * Yahoo's figures and screener, through the wealth-runner: one of the sources of sources.ts, and the only file that knows the names in its answers. Not an official API: it can
  * break without notice, and a basket's growth doesn't depend on it. Every percentage here is in percent.
  */
-import type { Angle } from '../advisor/rules';
 import { Refused } from '../business/changes';
 import type { Day } from '../business/days';
 import type { Prices } from '../business/growth';
-import type { Candidate, Figures } from '../business/ranking';
-import { INDUSTRIES } from './industries';
+import type { Index } from './db';
 import { call, note } from './logs';
-import type { Market } from './markets';
+import { symbolThere, type Market } from './markets';
+import type { Field, Fundamentals, History, Known, Past, Screener, Wanted } from './sources';
 import { yahoo } from './yahooCalls';
 
-/** Candidates in one scan, the largest companies first. Also the most that Yahoo gives at once. */
-export const MOST = 250;
-/** Companies read side by side. */
-const AT_ONCE = 6;
+const name = 'Yahoo';
+/** Stocks on a page of the screener: the most that it gives at once. */
+const PAGE = 250;
 /** Symbols in one question for quotes. */
 const TOGETHER = 100;
 
-/** name -> Yahoo's own field, and what it means */
-export const FIELDS: Record<string, readonly [field: string, about: string]> = {
-  market_cap: ['intradaymarketcap', 'in the currency of the market'],
-  pe: ['peratio.lasttwelvemonths', 'price to earnings, last 12 months'],
-  pb: ['pricebookratio.quarterly', 'price to book'],
-  peg: ['pegratio_5y', 'P/E to expected growth. Few companies have it'],
-  debt_to_equity: ['totaldebtequity.lasttwelvemonths', '%: 100 is as much debt as equity'],
-  current_ratio: ['currentratio.lasttwelvemonths', 'current assets to current liabilities'],
-  roe: ['returnonequity.lasttwelvemonths', 'return on equity, %'],
-  net_margin: ['netincomemargin.lasttwelvemonths', '%'],
-  sales_growth: ['totalrevenues1yrgrowth.lasttwelvemonths', '%, last 12 months on the 12 before'],
-  profit_growth: ['netincome1yrgrowth.lasttwelvemonths', '%, last 12 months on the 12 before'],
-  dividend_yield: ['forward_dividend_yield', '%'],
-  change_52w: ['fiftytwowkpercentchange', 'price change over 52 weeks, %'],
-  daily_volume: ['avgdailyvol3m', 'shares a day, average of 3 months'],
+/** Our fields in the screener. */
+export const FIELDS: Record<Field, string> = {
+  market_cap: 'intradaymarketcap',
+  pe: 'peratio.lasttwelvemonths',
+  pb: 'pricebookratio.quarterly',
+  peg: 'pegratio_5y',
+  debt_to_equity: 'totaldebtequity.lasttwelvemonths',
+  current_ratio: 'currentratio.lasttwelvemonths',
+  roe: 'returnonequity.lasttwelvemonths',
+  net_margin: 'netincomemargin.lasttwelvemonths',
+  sales_growth: 'totalrevenues1yrgrowth.lasttwelvemonths',
+  profit_growth: 'netincome1yrgrowth.lasttwelvemonths',
+  dividend_yield: 'forward_dividend_yield',
+  change_52w: 'fiftytwowkpercentchange',
+  daily_volume: 'avgdailyvol3m',
 };
-export const ABOUT = Object.fromEntries(Object.entries(FIELDS).map(([k, [, about]]) => [k, about]));
-export const SECTORS = Object.keys(INDUSTRIES);
+/** Our markets in the screener. */
+const PLACES: Record<string, { region: string; exchanges: readonly string[] }> = {
+  EUR: { region: 'de', exchanges: ['GER'] },
+  GBP: { region: 'gb', exchanges: ['LSE'] },
+  INR: { region: 'in', exchanges: ['NSI'] },
+  USD: { region: 'us', exchanges: ['NMS', 'NGM', 'NCM', 'NYQ', 'ASE'] },
+};
 
 // --- the screener
 
-/** What a search asks for; a limit without a `why` is one too. */
-export type Wanted = Pick<Angle, 'sectors' | 'industries'> & {
-  filters: Omit<Angle['filters'][number], 'why'>[];
-};
 /** Yahoo's own tree of operators. */
 interface Query {
   operator: string;
@@ -56,15 +55,10 @@ export function query(m: Market, x: Wanted): Query {
     operator: 'OR',
     operands: some.map(one => ({ operator: 'EQ', operands: [field, one] })),
   });
-  const unknown = (some: string[], all: string[]) =>
-    [...new Set(some.filter(s => !all.includes(s)))].sort().join(', ');
-  const sectors = unknown(x.sectors, SECTORS);
-  if (sectors) throw new Refused(`No such sector: ${sectors}. There are: ${SECTORS.join(', ')}`);
-  const industries = unknown(x.industries, Object.values(INDUSTRIES).flat());
-  if (industries) throw new Refused(`No such industry: ${industries}`);
+  const { region, exchanges } = PLACES[m.code];
   const parts: Query[] = [
-    { operator: 'EQ', operands: ['region', m.region] },
-    isIn('exchange', m.exchanges),
+    { operator: 'EQ', operands: ['region', region] },
+    isIn('exchange', exchanges),
   ];
   const where = [
     ...(x.sectors.length ? [isIn('sector', x.sectors)] : []),
@@ -72,13 +66,9 @@ export function query(m: Market, x: Wanted): Query {
   ];
   if (where.length) parts.push(where.length > 1 ? { operator: 'OR', operands: where } : where[0]);
   for (const f of x.filters) {
-    if (!Object.hasOwn(FIELDS, f.field))
-      throw new Refused(`No such filter: ${f.field}. There are: ${Object.keys(FIELDS).join(', ')}`);
-    if (f.min === null && f.max === null)
-      throw new Refused(`${f.field} needs a min, a max or both`);
-    const [name] = FIELDS[f.field];
-    if (f.min !== null) parts.push({ operator: 'GTE', operands: [name, f.min] });
-    if (f.max !== null) parts.push({ operator: 'LTE', operands: [name, f.max] });
+    const field = FIELDS[f.field as Field];
+    if (f.min !== null) parts.push({ operator: 'GTE', operands: [field, f.min] });
+    if (f.max !== null) parts.push({ operator: 'LTE', operands: [field, f.max] });
   }
   return { operator: 'AND', operands: parts };
 }
@@ -93,28 +83,49 @@ interface Quote extends Info {
 }
 
 /** One page of the screener, the largest companies first. */
-export async function ask(q: Query, offset: number): Promise<{ total: number; quotes: Quote[] }> {
+async function ask(q: Query, offset: number): Promise<{ total: number; quotes: Quote[] }> {
   const { finance } = await yahoo<{
     finance: { result: { total: number; quotes: Quote[] }[] };
-  }>({ call: 'screen', query: q, offset, size: MOST });
+  }>({ call: 'screen', query: q, offset, size: PAGE });
   return finance.result[0];
 }
 
-/** How many stocks pass all filters, and the largest of them with their names. One for which Yahoo lacks a filtered figure does not pass. */
-export async function screen(
+/** One for which Yahoo lacks a filtered figure does not pass. */
+async function screen(
   m: Market,
   x: Wanted
 ): Promise<{ total: number; found: Map<string, string> }> {
-  const asked = query(m, x);
   const { total, quotes } = await call(
-    'Yahoo',
+    name,
     `screen ${m.market}`,
-    () => ask(asked, 0),
+    () => ask(query(m, x), 0),
     said => `${said.total} stocks pass`,
     x
   );
   return { total, found: new Map(quotes.map(q => [q.symbol, q.longName || q.shortName || ''])) };
 }
+
+/** Those in the currency of the market. */
+async function all(m: Market): Promise<Index[]> {
+  const out = new Map<string, string>();
+  for (let offset = 0; ; offset += PAGE) {
+    const { total, quotes } = await ask(
+      query(m, { filters: [], sectors: [], industries: [] }),
+      offset
+    );
+    for (const x of quotes) {
+      const named = x.longName || x.shortName;
+      const currency = x.currency === 'GBp' ? 'GBP' : x.currency;
+      if (named && currency === m.code && x.quoteType === 'EQUITY' && !out.has(x.symbol))
+        out.set(x.symbol, named);
+    }
+    if (offset + PAGE >= total || !quotes.length) break;
+  }
+  if (!out.size) throw new Error("Yahoo's list is empty");
+  return [...out].map(([symbol, named]) => ({ symbol: symbolThere(m, symbol), name: named }));
+}
+
+export const screener: Screener = { name, screen, all };
 
 // --- prices
 
@@ -138,7 +149,7 @@ async function chart(symbol: string, days: number): Promise<Chart> {
 }
 
 /** The closes, adjusted for splits and dividends, and the money traded on a usual day of the last 60. */
-export function history(x: Chart, pence: boolean): { closes: Prices; turnover: number | null } {
+export function readChart(x: Chart, pence: boolean): Past {
   const format = new Intl.DateTimeFormat('en-CA', { timeZone: x.meta.exchangeTimezoneName });
   const [{ close = [], volume = [] }] = x.indicators.quote;
   const adjusted = x.indicators.adjclose?.[0]?.adjclose ?? close; // an exchange rate has none
@@ -161,9 +172,9 @@ export function history(x: Chart, pence: boolean): { closes: Prices; turnover: n
 export async function rate(of: string, to: string): Promise<number> {
   if (of === to) return 1;
   const { closes } = await call(
-    'Yahoo',
+    name,
     `exchange rate ${of} to ${to}`,
-    async () => history(await chart(`${of}${to}=X`, 7), false),
+    async () => readChart(await chart(`${of}${to}=X`, 7), false),
     x => `${x.closes.size} days`
   );
   const last = [...closes.values()].at(-1);
@@ -174,11 +185,16 @@ export async function rate(of: string, to: string): Promise<number> {
 /** A year of an index, stock or fund in its own currency. Only for how much it moves. */
 export const indexCloses = (symbol: string): Promise<Prices> =>
   call(
-    'Yahoo',
+    name,
     `a year of prices of ${symbol}`,
-    async () => history(await chart(symbol, 365), false).closes,
+    async () => readChart(await chart(symbol, 365), false).closes,
     x => `${x.size} days`
   );
+
+export const history: History = {
+  name,
+  past: async (m, symbol) => readChart(await chart(symbol, 731), m.code === 'GBP'),
+};
 
 // --- companies
 
@@ -202,7 +218,7 @@ export function merge(summary: Info, quote: Info): Info {
 const round = (x: number) => (Number.isInteger(x) ? x : Math.round(x * 1e4) / 1e4);
 
 /** Yahoo's answer under our names. Null is unknown. Growth here is of the last quarter on the same one a year before. */
-export function read(symbol: string, info: Info): Figures & { currency: string } {
+export function read(symbol: string, info: Info): Known {
   if (typeof info.currency !== 'string' || !info.currency)
     throw new Refused(`Yahoo doesn't know ${symbol}`);
   const number = (key: string, times = 1) => {
@@ -256,18 +272,22 @@ export function read(symbol: string, info: Info): Figures & { currency: string }
   };
 }
 
+interface Quotes {
+  quoteResponse: { result: Quote[] };
+}
+interface Summary {
+  quoteSummary: { result: Info[] };
+}
+
 /** Of one stock, now. */
-export const figures = (symbol: string) =>
+const one = (symbol: string) =>
   call(
-    'Yahoo',
+    name,
     `figures of ${symbol}`,
     async () => {
       const [summary, quotes] = await Promise.all([
-        yahoo<{ quoteSummary: { result: Info[] } }>({ call: 'summary', symbol }, true),
-        yahoo<{ quoteResponse: { result: Quote[] } }>({
-          call: 'quote',
-          symbols: [symbol],
-        }),
+        yahoo<Summary>({ call: 'summary', symbol }, true),
+        yahoo<Quotes>({ call: 'quote', symbols: [symbol] }),
       ]);
       const [quote] = quotes.quoteResponse.result;
       if (!quote) throw new Refused(`Yahoo doesn't know ${symbol}`);
@@ -276,67 +296,23 @@ export const figures = (symbol: string) =>
     () => 'read'
   );
 
-export type Company = Candidate & { figures: Figures & { currency: string } };
-
-/**
- * Figures and 2 years of prices. Without those that Yahoo doesn't know, or that are in another currency: London also lists
- * foreign shares, and a basket in pounds can't hold those. `done` hears how many are ready.
- */
-export async function candidates(
-  m: Market,
-  symbols: readonly string[],
-  done: (ready: number) => void = () => undefined
-): Promise<Company[]> {
-  const quotes = new Map<string, Quote>();
+/** The quotes at once, the rest of each when it is asked for. */
+async function many(symbols: readonly string[]) {
+  const out = new Map<string, () => Promise<Known>>();
   for (let i = 0; i < symbols.length; i += TOGETHER)
     try {
       const some = symbols.slice(i, i + TOGETHER);
-      const said = await yahoo<{ quoteResponse: { result: Quote[] } }>({
-        call: 'quote',
-        symbols: some,
-      });
-      for (const q of said.quoteResponse.result) quotes.set(q.symbol, q);
+      const { quoteResponse } = await yahoo<Quotes>({ call: 'quote', symbols: some });
+      for (const quote of quoteResponse.result)
+        out.set(quote.symbol, async () => {
+          const { symbol } = quote;
+          const { quoteSummary } = await yahoo<Summary>({ call: 'summary', symbol });
+          return read(symbol, merge(quoteSummary.result[0], quote));
+        });
     } catch (e) {
-      note('Yahoo', `no quotes: ${(e as Error).message}`, { level: 'WARNING' });
+      note(name, `no quotes: ${(e as Error).message}`, { level: 'WARNING' });
     }
-  let ready = 0;
-  const one = async (symbol: string): Promise<Company | null> => {
-    try {
-      const quote = quotes.get(symbol);
-      if (!quote) throw new Refused(`Yahoo doesn't know ${symbol}`);
-      const [summary, prices] = await Promise.all([
-        yahoo<{ quoteSummary: { result: Info[] } }>({ call: 'summary', symbol }),
-        chart(symbol, 731).catch(() => null), // its figures are still worth something
-      ]);
-      const figures = read(symbol, merge(summary.quoteSummary.result[0], quote));
-      if (figures.currency !== m.code) return null;
-      const { closes, turnover } = prices
-        ? history(prices, m.code === 'GBP')
-        : { closes: new Map(), turnover: null };
-      return { symbol, figures, closes, turnover, min_turnover: m.min_turnover };
-    } catch (e) {
-      // one stock must not lose the others
-      note('Yahoo', `no figures for ${symbol}: ${(e as Error).message}`);
-      return null;
-    } finally {
-      done(++ready);
-    }
-  };
-  return call(
-    'Yahoo',
-    `figures and 2 years of prices of ${symbols.length} stocks`,
-    async () => {
-      const out = new Map<string, Company>();
-      const left = [...symbols];
-      const next = async (): Promise<void> => {
-        for (let s = left.shift(); s !== undefined; s = left.shift()) {
-          const x = await one(s);
-          if (x) out.set(s, x);
-        }
-      };
-      await Promise.all(Array.from({ length: AT_ONCE }, next));
-      return symbols.flatMap(s => out.get(s) ?? []);
-    },
-    x => `${x.length} read`
-  );
+  return out;
 }
+
+export const fundamentals: Fundamentals = { name, one, many };

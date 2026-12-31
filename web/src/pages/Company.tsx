@@ -119,7 +119,7 @@ export function CompanySection({ id, symbol }: { id: number; symbol: string }) {
               </Box>
             ))}
             <Typography variant="caption" color="text.secondary">
-              From Yahoo, read {moment(c.at)}.{' '}
+              From {c.source}, read {moment(c.at)}.{' '}
               {c.medians_at
                 ? `"sector" is the median of its sector among the companies that the scan of ${moment(c.medians_at)} read, where at least 8 have the figure.`
                 : 'The median of its sector appears after the first scan of this basket.'}

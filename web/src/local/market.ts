@@ -1,4 +1,4 @@
-/** All that one scan or check read, what Claude said of it, and what becomes of each stock. Everything goes by Yahoo's symbol. */
+/** All that one scan or check read, what Claude said of it, and what becomes of each stock. Everything goes by `marketSymbol`. */
 import type * as comparison from '../advisor/comparison';
 import type * as holding from '../advisor/holding';
 import type * as opinion from '../advisor/opinion';
@@ -8,9 +8,9 @@ import type { Day } from '../business/days';
 import * as overview from '../business/overview';
 import { priceLevels, returns, score, usual, type Row } from '../business/ranking';
 import { note } from './logs';
-import { MARKETS, place, todayIn, yahooSymbol, type Market as Exchange } from './markets';
+import { MARKETS, marketSymbol, place, todayIn, type Market as Exchange } from './markets';
 import * as store from './store';
-import type { Company } from './yahoo';
+import type { Company } from './sources';
 
 /** What Claude hears of a stock beside its scores. */
 export const FIGURES = [
@@ -112,7 +112,7 @@ export class Market {
 
   /** The user may have set prices since they were read: theirs are never replaced. */
   async readCasesAgain(): Promise<void> {
-    this.cases = byYahoo(this.own, await store.cases(this.basket.id));
+    this.cases = byMarketSymbol(this.own, await store.cases(this.basket.id));
   }
 
   /** What may not be picked, and why. */
@@ -207,7 +207,7 @@ export class Market {
   }
 }
 
-const byYahoo = (own: ReadonlyMap<string, string>, cases: ReadonlyMap<string, Case>) =>
+const byMarketSymbol = (own: ReadonlyMap<string, string>, cases: ReadonlyMap<string, Case>) =>
   new Map(
     [...own].flatMap(([s, name]) => {
       const c = cases.get(name);
@@ -233,14 +233,14 @@ export async function marketOf(
   ]);
   const wanted = (s: string) => !only || s === only;
   const { rows } = overview.assets(events, prices, today);
-  const held = new Set(rows.filter(x => wanted(x.symbol)).map(x => yahooSymbol(home, x.symbol)));
+  const held = new Set(rows.filter(x => wanted(x.symbol)).map(x => marketSymbol(home, x.symbol)));
   const buys = events.filter(e => e.kind === 'buy');
   const ever = new Set(buys.map(e => e.symbol));
   // what was sold comes back only through a search
   const own = new Map(
     [...known.keys()]
       .filter(wanted)
-      .map(s => [yahooSymbol(home, s), s] as const)
+      .map(s => [marketSymbol(home, s), s] as const)
       .filter(([s, name]) => only || held.has(s) || !ever.has(name))
   );
   const followed = new Set([...own.keys()].filter(s => !held.has(s)));
@@ -253,7 +253,7 @@ export async function marketOf(
     new Map([...own].map(([s, name]) => [s, known.get(name)!.name || name])),
     held,
     new Map([...held].map(s => [s, notes(own.get(s)!)])),
-    byYahoo(own, cases),
+    byMarketSymbol(own, cases),
     rates,
     found,
     score(found, held, followed, weights, peers),

@@ -347,6 +347,8 @@ export interface Scanned {
 /** What a company does and its figures now, beside the medians of its sector in the last scan. */
 export interface Company {
   at: string;
+  /** who gave the figures */
+  source: string;
   sector: string;
   industry: string;
   business: string;
@@ -394,6 +396,8 @@ export interface Scan {
   checked: number;
   /** why the companies were not compared with the bio, or "" */
   bio_error: string;
+  /** figures that a market's source stopped giving, in words; not in the first scans */
+  missing?: string[];
   comparison: Comparison | null;
   comparison_error: string;
   stocks: Scanned[];

@@ -94,6 +94,7 @@ contributed (\`gain\` in money, \`points\` of the basket's growth in percent; th
 - \`stocks\`: those that Claude checked, with score (0 to 100 against comparable stocks), \`opinion\`, the \`share\` of the basket that it gives each and why.
 - \`others\`: the best that were not checked. \`why_not\`: how many were left out for each reason.
 - \`comparison\`: what Claude says of all of them side by side. \`volatility\`: of the basket, in % a year, now and after all that is to do.
+- \`missing\`: figures that a market's source stopped giving, so that the scores were made without them.
 What to do now is not here but in get_basket, under \`now\`. No scan: \`scan\` is null.`,
     { basket_id: z.number().int(), others: z.number().int().default(15) },
     async ({ basket_id, others }) => {

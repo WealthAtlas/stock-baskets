@@ -1,7 +1,7 @@
 /** The price scripts to start from (configs/), run here on saved answers of Yahoo and NSE. Never the network. */
 import { expect, test } from 'vitest';
 import type { Day } from '../business/days';
-import { indexSymbol, MARKETS, stockScript, yahooSymbol } from './markets';
+import { indexSymbol, MARKETS, marketSymbol, stockScript } from './markets';
 import { read } from './scripts';
 
 const { GBP, INR, USD } = MARKETS;
@@ -93,7 +93,7 @@ test('a symbol says which market when it is not the home one', () => {
     'VOD.L': [USD, 'VOD.L'],
   } as const;
   for (const [typed, [home, is]] of Object.entries(pairs))
-    expect(yahooSymbol(home, typed)).toBe(is);
+    expect(marketSymbol(home, typed)).toBe(is);
   const indexes = ['^gspc', 'vwrp.l', 'AAPL.US', 'VUSA'].map(x => indexSymbol(GBP, x));
   expect(indexes).toEqual(['^GSPC', 'VWRP.L', 'AAPL', 'VUSA.L']);
   // what is typed never becomes code
