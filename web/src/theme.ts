@@ -60,15 +60,22 @@ export function ambientLight(theme: Theme): CSSObject {
   };
 }
 
+/** Paper left in the glass: `thin` for bars and strips, `thick` where a list must be read over a page. */
+const GLASS = { thin: { opacity: 0.64, blur: 20 }, thick: { opacity: 0.88, blur: 32 } } as const;
+
 /** Frosted paper, for bars, menus and the strip of figures. Solid where the browser or the user doesn't want it. */
-export function glass(theme: Theme): CSSObject {
-  const filter = 'blur(20px) saturate(160%)';
+export function glass(theme: Theme, kind: keyof typeof GLASS = 'thin'): CSSObject {
+  const { opacity, blur } = GLASS[kind];
+  const filter = `blur(${blur}px) saturate(160%)`;
   const paper = theme.palette.background.paper;
   const solid = { backgroundColor: paper, WebkitBackdropFilter: 'none', backdropFilter: 'none' };
   return {
-    backgroundColor: alpha(paper, 0.72),
-    WebkitBackdropFilter: filter,
-    backdropFilter: filter,
+    backgroundColor: paper,
+    '@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))': {
+      backgroundColor: alpha(paper, opacity),
+      WebkitBackdropFilter: filter,
+      backdropFilter: filter,
+    },
     '@media (prefers-reduced-transparency: reduce)': solid,
     '@media (prefers-contrast: more)': solid,
   };
@@ -109,11 +116,33 @@ export function makeTheme(mode: 'dark' | 'light') {
           ':root': { colorScheme: mode },
           body: { fontVariantNumeric: 'tabular-nums' },
           a: { color: 'inherit' },
+          '@media (prefers-reduced-motion: reduce)': {
+            '*, *::before, *::after': {
+              animationDuration: '0.01ms !important',
+              transitionDuration: '0.01ms !important',
+            },
+          },
         },
       },
       MuiButton: { defaultProps: { disableElevation: true, loadingPosition: 'start' } }, // the label stays readable
       MuiToggleButton: { styleOverrides: { root: { fontWeight: 600 } } },
       MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' } } },
+      MuiAppBar: {
+        defaultProps: { elevation: 0, color: 'inherit' },
+        styleOverrides: {
+          root: ({ theme }) => ({ ...glass(theme), borderBottom: `1px solid ${c.divider}` }),
+        },
+      },
+      // MUI's 80px minimum makes five items wider than a phone
+      MuiBottomNavigationAction: {
+        styleOverrides: {
+          root: { minWidth: 0 },
+          label: { fontSize: 12, '&.Mui-selected': { fontSize: 12, fontWeight: 600 } },
+        },
+      },
+      MuiChip: { styleOverrides: { root: { borderRadius: 8, fontWeight: 600 } } },
+      MuiPopover: { styleOverrides: { paper: ({ theme }) => glass(theme, 'thick') } }, // menus
+      MuiTooltip: { defaultProps: { arrow: true } },
       MuiCard: {
         defaultProps: { variant: 'outlined' },
         styleOverrides: { root: { borderRadius: 16 } },
@@ -132,7 +161,7 @@ export function makeTheme(mode: 'dark' | 'light') {
       MuiFormHelperText: { styleOverrides: { root: text(12, 16) } },
       MuiDialog: { styleOverrides: { paper: { outline: 0, borderRadius: 16 } } }, // it takes the focus when it opens
       MuiAlert: { styleOverrides: { root: { ...text(14, 20), borderRadius: 12 } } },
-      MuiLinearProgress: { styleOverrides: { root: { borderRadius: 4 } } },
+      MuiLinearProgress: { styleOverrides: { root: { height: 8, borderRadius: 4 } } },
     },
   });
 }

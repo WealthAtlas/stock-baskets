@@ -1,23 +1,44 @@
 import { ContentCopy } from '@mui/icons-material';
-import { Alert, AlertTitle, Button, IconButton, Stack, Typography } from '@mui/material';
+import {
+  Alert,
+  AlertTitle,
+  Button,
+  IconButton,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from '@mui/material';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { moment, usePoll, usePost, type SyncState } from './api';
-import { Field, Section, Status } from './ui';
+import { Field, Section, Status, Unsaved } from './ui';
 
-/** On every page: what stops the sync until the user answers. */
+/** On every page: what stops the sync until the user does something. */
 export function SyncNotice() {
   const { data, reload } = usePoll<SyncState>('/sync', 15_000);
-  const { busy, err, post } = usePost();
-  if (data?.too_large)
+  const { busy, err, unsaved, post } = usePost();
+  // a conflict comes first: its answers are the only exit, also when the data is too large
+  if (data?.too_large && !data.conflict)
     return (
       <Alert severity="error" sx={{ mb: 3 }}>
+        <AlertTitle>Sync has stopped saving</AlertTitle>
         {data.too_large}
+      </Alert>
+    );
+  if (data?.relink)
+    return (
+      <Alert severity="error" sx={{ mb: 3 }}>
+        <AlertTitle>This device has stopped syncing</AlertTitle>
+        Its passphrase is missing. If it has changes that the others lack, export a{' '}
+        <Link to="/settings/backup">backup file</Link> first. Then disconnect and connect again in{' '}
+        <Link to="/settings/sync">Sync</Link>.
       </Alert>
     );
   if (!data?.conflict) return null;
   const { saved, since } = data.conflict;
-  const keep = async (copy: 'keep-local' | 'take-remote') => {
-    if (await post('/sync/resolve', { keep: copy })) void reload();
+  const keep = async (copy: 'keep-local' | 'take-remote', anyway = false) => {
+    if (await post('/sync/resolve', { keep: copy, anyway })) void reload();
   };
   return (
     <Alert severity="warning" sx={{ mb: 3 }}>
@@ -28,7 +49,7 @@ export function SyncNotice() {
         {saved && ` The cloud was last saved ${moment(saved)}.`}
         {!data.away && ' Taking the cloud’s writes a backup of this device to the Mac first.'}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
         <Button variant="outlined" loading={busy} onClick={() => keep('keep-local')}>
           Keep this device’s
         </Button>
@@ -36,49 +57,79 @@ export function SyncNotice() {
           Take the cloud’s
         </Button>
       </Stack>
-      {err && <Typography variant="body2">Not done: {err}</Typography>}
+      {data.too_large && (
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          {data.too_large}
+        </Typography>
+      )}
+      {unsaved ? (
+        <Unsaved why={err} busy={busy} onAnyway={() => keep('take-remote', true)} />
+      ) : (
+        err && <Typography variant="body2">Not done: {err}</Typography>
+      )}
     </Alert>
   );
 }
 
 function Connect({ again }: { again: () => void }) {
+  const [how, setHow] = useState<'setup' | 'link'>('setup');
   const [x, setX] = useState({ key: '', passphrase: '' });
-  const { busy, err, post } = usePost();
+  const { busy, err, unsaved, post } = usePost();
+  const linking = how === 'link';
   const field = (k: keyof typeof x) => ({
     value: x[k],
+    disabled: busy,
     onChange: (e: { target: { value: string } }) => setX({ ...x, [k]: e.target.value }),
   });
-  const send = async () => {
-    if (await post(x.key.trim() ? '/sync/link' : '/sync/setup', x)) again();
+  const send = async (anyway = false) => {
+    if (await post(`/sync/${how}`, { ...x, anyway })) again();
   };
   return (
     <>
+      <ToggleButtonGroup
+        size="small"
+        exclusive
+        disabled={busy}
+        value={how}
+        onChange={(_, chosen: typeof how | null) => chosen && setHow(chosen)}
+        aria-label="How to start"
+      >
+        <ToggleButton value="setup">First device</ToggleButton>
+        <ToggleButton value="link">Another device</ToggleButton>
+      </ToggleButtonGroup>
       <Typography variant="body2">
-        On the Mac, or whichever device has the baskets, choose a passphrase. On any other, give the
-        key ID that it shows, and the same passphrase.
+        {linking
+          ? 'Give the key ID that Settings → Sync shows on the first device, and the same passphrase.'
+          : 'On the device that has your data, choose a passphrase. It then shows a key ID for the others.'}
       </Typography>
-      <Field
-        label="Key ID"
-        {...field('key')}
-        helperText="Empty on the first device. It is not the one of Wealth Atlas"
-      />
+      {linking && (
+        <Field label="Key ID" {...field('key')} helperText="It is not the one of Wealth Atlas" />
+      )}
       <Field
         label="Passphrase"
         type="password"
         {...field('passphrase')}
         helperText="Encrypts your data. It can’t be recovered"
       />
-      {x.key.trim() && (
+      {linking && (
         <Alert severity="warning">
           What the cloud has takes the place of everything on this device.
         </Alert>
       )}
-      {err && <Alert severity="error">Not connected: {err}</Alert>}
-      <div>
-        <Button variant="outlined" loading={busy} disabled={!x.passphrase.trim()} onClick={send}>
-          {x.key.trim() ? 'Connect and replace' : 'Turn on'}
-        </Button>
-      </div>
+      {linking && unsaved ? (
+        <Unsaved why={err} busy={busy} onAnyway={() => send(true)} />
+      ) : (
+        err && <Alert severity="error">Not connected: {err}</Alert>
+      )}
+      <Button
+        variant="contained"
+        loading={busy}
+        disabled={!x.passphrase.trim() || (linking && !x.key.trim())}
+        sx={{ alignSelf: 'flex-start' }}
+        onClick={() => send()}
+      >
+        {linking ? 'Connect and replace' : 'Turn on'}
+      </Button>
     </>
   );
 }
@@ -108,7 +159,7 @@ function KeyId({ id }: { id: string }) {
 
 function SyncStatus({ x }: { x: SyncState }) {
   if (!x.key) return <Status is="off" label="Off" />;
-  return x.conflict || x.too_large ? (
+  return x.conflict || x.too_large || x.relink ? (
     <Status is="stopped" label="Stopped" />
   ) : (
     <Status is="on" label="On" />
@@ -125,7 +176,7 @@ export function SyncSection({ again }: { again: () => void }) {
   };
   return (
     <Section title="Sync" action={<SyncStatus x={data} />} padded>
-      <Stack spacing={2} sx={{ maxWidth: 720 }}>
+      <Stack spacing={2}>
         <Typography variant="body2" color="text.secondary">
           The same baskets on your phone and your Mac, encrypted before they leave the device. The
           Mac gets the prices and runs Claude; the phone shows them and records trades. Scans and
@@ -141,16 +192,15 @@ export function SyncSection({ again }: { again: () => void }) {
               {data.unsent && ' There are changes that are not sent yet.'}
             </Typography>
             {err && <Alert severity="error">{err}</Alert>}
-            <div>
-              <Button
-                loading={busy}
-                onClick={async () => {
-                  if (await post('/sync/unlink', {})) changed();
-                }}
-              >
-                Disconnect
-              </Button>
-            </div>
+            <Button
+              loading={busy}
+              sx={{ alignSelf: 'flex-start' }}
+              onClick={async () => {
+                if (await post('/sync/unlink', {})) changed();
+              }}
+            >
+              Disconnect
+            </Button>
           </>
         )}
       </Stack>

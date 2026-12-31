@@ -202,6 +202,9 @@ test("the Mac's data stays when it can't be written to the disk first", async ()
   await expect(answer('POST', '/sync/resolve', { keep: 'take-remote' })).rejects.toThrow('no disk');
   expect(await amounts()).toEqual([2]);
   expect(sync.status().conflict).toBeDefined();
+  await answer('POST', '/sync/resolve', { keep: 'take-remote', anyway: true });
+  expect(await amounts()).toEqual([1]);
+  expect(sync.status().conflict).toBeUndefined();
 });
 
 test('a change during a push or just before an import is not lost', async () => {

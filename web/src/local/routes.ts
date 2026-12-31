@@ -703,6 +703,7 @@ const ROUTES: Record<string, Route> = {
       q: query.get('q') ?? '',
     }),
   'GET /logs/:id': ({ id }) => logs.row(id),
+  'POST /logs/clear': logs.clear,
 
   'GET /settings': async () => ({
     settings: await claude.settings(),
@@ -741,7 +742,16 @@ const ROUTES: Record<string, Route> = {
     await backup.save();
     return ok;
   },
-  'POST /backup/restore': () => backup.restore(),
+  'POST /backup/restore': async ({ body }) => {
+    await backup.restore(text(body, 'at'));
+    return ok;
+  },
+  /** To download. */
+  'GET /backup/file': backup.make,
+  'POST /backup/file': async ({ body }) => {
+    await backup.restoreFile(body.file, body.anyway === true);
+    return ok;
+  },
 
   'GET /sync': syncState,
   'POST /sync/setup': async ({ body }) => {
@@ -754,7 +764,7 @@ const ROUTES: Record<string, Route> = {
   },
   'POST /sync/link': async ({ body }) => {
     const [key, passphrase] = [text(body, 'key').trim(), phrase(body)];
-    await backup.saveBeforeReplacing();
+    await backup.saveBeforeReplacing(body.anyway === true);
     await sync.link(key, passphrase).catch((e: Error) => {
       if (e.name === 'OperationError') throw new Refused('The passphrase is not the right one');
       if (e instanceof SyncApiError && e.status === 404) throw new Refused('There is no such key');
@@ -770,7 +780,7 @@ const ROUTES: Record<string, Route> = {
     const keep = text(body, 'keep');
     if (keep !== 'keep-local' && keep !== 'take-remote')
       throw new Refused('keep: keep-local or take-remote');
-    if (keep === 'take-remote') await backup.saveBeforeReplacing();
+    if (keep === 'take-remote') await backup.saveBeforeReplacing(body.anyway === true);
     await sync.resolve(keep);
     return ok;
   },
@@ -781,11 +791,12 @@ const TABLE = Object.entries(ROUTES).map(([route, run]) => {
   return { method, parts: path.split('/'), run };
 });
 
-/** An error for the page: `missing` is the capital that a buy lacks. */
+/** An error for the page: `missing` is the capital that a buy lacks, `unsaved` that the user may go on without a backup. */
 export class Failed extends Error {
   constructor(
     message: string,
-    readonly missing?: number
+    readonly missing?: number,
+    readonly unsaved = false
   ) {
     super(message);
   }
@@ -793,6 +804,7 @@ export class Failed extends Error {
 
 /** They get a code or passphrase, which is not for the logs. */
 const SECRET = ['/runner-code', '/claude-code', '/sync/setup', '/sync/link'];
+const LARGE = ['/backup/file'];
 
 /** `by`: who asked, for the logs. */
 export async function answer<T>(
@@ -811,14 +823,14 @@ export async function answer<T>(
   );
   if (!route) throw new Failed(`There is no ${method} ${address}`);
   const at = (name: string) => decodeURIComponent(asked[route.parts.indexOf(name)] ?? '');
-  const quiet = method === 'GET';
+  const quiet = method === 'GET' || address === '/logs/clear';
   const start = performance.now();
   /** The pages read again every minute: only what failed or changed something is worth a row. */
   const log = (level: 'INFO' | 'WARNING' | 'ERROR', said: string, response?: unknown) =>
     logs.note(by, `${method} ${address}: ${said}`, {
       level,
       ms: performance.now() - start,
-      request: SECRET.includes(address) ? undefined : body,
+      request: [...SECRET, ...LARGE].includes(address) ? undefined : body,
       response,
     });
   try {
@@ -836,6 +848,7 @@ export async function answer<T>(
     if (!isExpected(e)) log('ERROR', message, stack);
     else if (!quiet) log('WARNING', message);
     // eslint-disable-next-line no-restricted-properties -- a number for the page, to the cent
-    throw new Failed(message, e instanceof Short ? Number(e.missing.toFixed(2)) : undefined);
+    const missing = e instanceof Short ? Number(e.missing.toFixed(2)) : undefined;
+    throw new Failed(message, missing, e instanceof backup.Unsaved);
   }
 }

@@ -1,5 +1,6 @@
 import {
   Box,
+  Button,
   ButtonBase,
   Card,
   FormControlLabel,
@@ -16,7 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Fragment, useState } from 'react';
-import { usePoll } from '../api';
+import { api, usePoll } from '../api';
 import { Loaded, PageHead } from '../ui';
 
 interface Row {
@@ -100,13 +101,15 @@ export default function Logs() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<number | null>(null);
   const query = new URLSearchParams({ source, problems: String(problems), q });
-  const { data, error } = usePoll<Data>(`/logs?${query}`, 1000);
+  const { data, error, reload } = usePoll<Data>(`/logs?${query}`, 1000);
   return (
     <Stack spacing={3}>
       <PageHead
         title="Logs"
-        note="What the pages, the scans, the price scripts, Yahoo and Claude did, newest first. Click a line with ▸ for its request and response. Only of this tab, and only until it is loaded again: the background work is in the tab that was opened first."
-      />
+        note="What the app did in this tab, newest first. Nothing is saved: a reload starts again. The background work is in the tab that was opened first."
+      >
+        <Button onClick={() => void api('/logs/clear', {}).then(reload)}>Clear</Button>
+      </PageHead>
       <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" alignItems="center">
         <ToggleButtonGroup
           size="small"

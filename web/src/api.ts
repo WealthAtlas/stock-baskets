@@ -455,6 +455,8 @@ export interface SyncState {
   /** both have changed: `saved` the cloud, `since` this device */
   conflict: { saved: string | null; since: string | null } | null;
   too_large: string;
+  /** connected, but without the passphrase: nothing syncs */
+  relink: boolean;
 }
 
 export interface SettingsPage {
@@ -524,26 +526,32 @@ export function usePoll<T>(path: string, ms: number) {
   return { data, error, reload: load };
 }
 
-/** Sends what the user asked for. `post` answers null when it failed, and `err` says why; `missing` is the capital a buy lacks. */
+/**
+ * Sends what the user asked for. `post` answers null when it failed, and `err` says why. `missing` is the capital a buy lacks.
+ * `unsaved`: what is here could not be backed up before it is replaced; sent again with `anyway`, it goes on without.
+ */
 export function usePost() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [missing, setMissing] = useState<number | null>(null);
+  const [unsaved, setUnsaved] = useState(false);
   const post = async <T>(path: string, body?: object, method = 'POST'): Promise<T | null> => {
     setBusy(true);
     setErr(null);
     setMissing(null);
+    setUnsaved(false);
     try {
       return await api<T>(path, body, method);
     } catch (e) {
       setErr((e as Error).message);
       setMissing((e as { missing?: number }).missing ?? null);
+      setUnsaved((e as { unsaved?: boolean }).unsaved ?? false);
       return null;
     } finally {
       setBusy(false);
     }
   };
-  return { busy, err, missing, post };
+  return { busy, err, missing, unsaved, post };
 }
 
 // --- formats: unknown is always a dash, never 0

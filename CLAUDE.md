@@ -24,7 +24,7 @@ There is no server. The data is in the user's browser at `https://wealthatlas.gi
 The shared way of working (plan first, then build fast; tests; docs) is in the workspace's `../CLAUDE.md`, which loads by itself. Only what is different here is below.
 
 - **Copy what works** from `../intraday-trading` (checks) and `../wealth-atlas` (look, charts), and trim it. Never import from them, and never change them for this app.
-- **Look at a changed page** with made-up baskets in a headless browser or at `pnpm --dir web dev`, not in the user's browser. Keep it from writing to `/store` of the runner: a made-up backup would be
+- **Look at a changed page** with made-up baskets in a headless browser or at `pnpm --dir web dev`, not in the user's browser. A dev server backs up under its own name; keep a build from writing to `/store` of the runner: a made-up backup would be
   the one that the user is offered.
 - **Expensive mistakes here:** figures, the user's saved data (a wrong sync erases it on every device), alerts, and the code of the runner: who gets it runs anything on the Mac.
 

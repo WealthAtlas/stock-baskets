@@ -145,7 +145,7 @@ export const away = () => sync.status().enabled && !codeState().on;
 
 /** For the pages. `on`: this build has a cloud. */
 export const state = () => {
-  const { keyId, lastSyncAt, conflict, tooLarge, pendingChangeSince } = sync.status();
+  const { keyId, lastSyncAt, conflict, tooLarge, pendingChangeSince, needsRelink } = sync.status();
   return {
     on: Boolean(import.meta.env.VITE_SYNC_API_URL),
     away: away(),
@@ -156,5 +156,6 @@ export const state = () => {
       ? { saved: conflict.remoteUpdatedAt ?? null, since: conflict.pendingSince ?? null }
       : null,
     too_large: tooLarge ?? '',
+    relink: needsRelink,
   };
 };

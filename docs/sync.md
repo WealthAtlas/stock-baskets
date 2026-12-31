@@ -37,12 +37,13 @@ Backups to the disk still hold everything.
   not every half hour.
 - **Without the runner's code a device does no background work but sync:** no prices, no alerts. The notice about the missing code is not
   shown on a linked device.
-- **Before the Mac's data is replaced by `link` or by a conflict's answer, it is backed up to the disk.** If that fails, nothing is replaced.
+- **Before the Mac's data is replaced by `link` or by a conflict's answer, it is backed up to the disk.** If that fails, nothing is replaced until the user says "anyway":
+  a conflict has no other exit.
 
 ## What the user sees
 
-- Settings, "Sync": set up (only on a device that has baskets), connect to an existing key, key ID, last sync, disconnect. As in Wealth Atlas.
-- On every page: the conflict with its two answers, or that the data is too large.
+- Settings → Sync: set up (only on a device that has baskets), connect to an existing key, key ID, last sync, disconnect. As in Wealth Atlas.
+- On every page: the conflict with its two answers, that the data is too large, or that the passphrase is missing.
 - **On the phone:** look at everything but scans, record trades, money and notes. A first buy of a new stock, scans, checks and news need the Mac
   and say so.
 

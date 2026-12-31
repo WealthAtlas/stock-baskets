@@ -98,10 +98,11 @@ pnpm --dir web build                # only to try a build: the published one is 
 
 ## The data
 
-- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/stock-baskets/`; under any other the page is empty, and on another device until it is connected (Settings, Sync). Wealth Atlas is at the same origin, so
+- **It is in the browser, by address.** The address is `https://wealthatlas.github.io/stock-baskets/`; under any other the page is empty, and on another device until it is connected (Settings → Sync). Wealth Atlas is at the same origin, so
   names in `localStorage`, IndexedDB and `navigator.locks` must not be the same as there, and clearing the data of the site clears both apps.
 - **A backup is written to the Mac** (`~/Library/Application Support/wealth-runner/backups/stock-baskets/`) within a minute of each change, and once a day for the prices. The runner keeps the last
-  10, and the last of each of 30 days. An empty database is never written, and offers the last backup. A restore writes what was there first.
+  10, and the last of each of 30 days. An empty database is never written, and offers the last backup. What a restore, a file or the cloud is about to replace is written first, under `stock-baskets/replaced`: among the backups
+  it would be the last one. When that fails, nothing is replaced until the user says "anyway". A dev server writes under `stock-baskets-dev`. An imported file never sets the command that runs Claude.
 - **The phone has the same data by sync,** through an encrypted copy in the cloud. Each sync replaces one side, so every change to a synced table goes through `store.write`, or a pull
   erases it. What is synced and when: `sync.md`.
 - **A new version of the tables** is a version in `local/db.ts` with its upgrade, `VERSION` in `local/backup.ts` with a way to read an older backup, and `VERSION` in `local/sync.ts`. A new table is added to `KEPT`

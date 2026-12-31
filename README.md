@@ -12,14 +12,14 @@ pnpm --dir mcp install                             # for Claude Code
 ../wealth-runner/install.sh                        # once: it does what a page can't
 ```
 
-Once in each browser, `pbcopy < ~/Library/Application\ Support/wealth-runner/code` and paste it in Settings, Wealth runner. It lets the page run things on this Mac: give it to nothing else.
+Once in each browser, `pbcopy < ~/Library/Application\ Support/wealth-runner/code` and paste it in Settings → Runner. It lets the page run things on this Mac: give it to nothing else.
 
 Chrome may ask once to let the site reach this computer: allow it. On the Mac use always the same browser: the data is in it. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
 
 ## On the phone
 
-1. On the Mac: Settings, Sync. Choose a passphrase, turn it on, and copy the key ID.
-2. On the phone: open the same address, Settings, Sync. Give the key ID and the passphrase. It is not the key of Wealth Atlas.
+1. On the Mac: Settings → Sync, First device. Choose a passphrase, turn it on, and copy the key ID.
+2. On the phone: open the same address, Settings → Sync, Another device. Give the key ID and the passphrase. It is not the key of Wealth Atlas.
 
 The phone shows the baskets and records trades, money and notes. Prices there are those that the Mac sent last, at least once a day while its page is open. Scans, checks and the first buy of a new stock need the Mac.
 If both have changed at once, both ask which copy to keep; the changes of the other are lost.
@@ -27,12 +27,12 @@ If both have changed at once, both ask which copy to keep; the changes of the ot
 ## Your data
 
 It is in this browser. A backup is written to `~/Library/Application Support/wealth-runner/backups/stock-baskets/` within a minute of each change: the last 10, and the last of each of 30 days.
-An empty browser offers the last one, and Settings can bring it back. For an older one, copy its file there under a name with a later time (`2026-12-31T09-00-00.000Z.json`), then restore. The Logs page shows what the app did
+An empty browser offers the last one, and Settings can bring it back. For an older one, import its file under Settings → Backup. What a restore, a file or the cloud replaced is in the folder `replaced` there. The Logs page shows what the app did
 since the page was loaded, and why something failed. Logs are not saved: keep the page open to catch a problem.
 
 ## Work with Claude
 
-Once in each browser: `pbcopy < mcp/.token` (the file is made when Claude Code first starts here), then paste it in Settings, Claude Code. With the page open, start `claude` in this folder and
+Once in each browser: `pbcopy < mcp/.token` (the file is made when Claude Code first starts here), then paste it in Settings → Claude. With the page open, start `claude` in this folder and
 allow the `baskets` MCP server, or press "Discuss with Claude" on a basket. Then ask in your own words:
 
 - "Find stocks for my exporters basket" (`basket-find`)
@@ -55,7 +55,7 @@ currency. For a stock from another market, record the total that your broker sho
 On a stock's page, "Set the prices myself" replaces Claude's prices and share with yours.
 
 **Which button?** "Analyze" under "What to do" is for what you hold and follow: every week or so, or after news. "Find stocks" is for new ones: when you have cash, sold something or changed the strategy.
-The command that runs Claude, its model and effort are under Settings, where "Save and try Claude" shows whether it works.
+The command that runs Claude, its model and effort are under Settings → Claude, where "Save and test" shows whether it works.
 
 ## Alerts
 

@@ -166,20 +166,21 @@ export function Section({
   padded?: boolean;
   children: ReactNode;
 }) {
+  const side = padded ? { xs: 2, sm: 3 } : 2; // a table's cells keep 2 of their own
   return (
     <Card sx={{ height: '100%', overflowX: 'auto' }}>
       <Stack
         direction="row"
         alignItems="center"
         justifyContent="space-between"
-        sx={{ px: 2, pt: 2, pb: 1 }}
+        sx={{ px: side, pt: side, pb: padded ? 2 : 1 }}
       >
         <Typography component="h2" variant="subtitle1">
           {title}
         </Typography>
         {action}
       </Stack>
-      {padded ? <Box sx={{ px: 2, pb: 2 }}>{children}</Box> : children}
+      {padded ? <Box sx={{ px: side, pb: side }}>{children}</Box> : children}
     </Card>
   );
 }
@@ -191,6 +192,18 @@ export const Status = ({ label, is }: { label: string; is: 'on' | 'off' | 'stopp
     label={label}
     color={({ on: 'primary', off: 'default', stopped: 'warning' } as const)[is]}
   />
+);
+
+/** What is here could not be backed up before it is replaced: the user stops, or goes on without. */
+export const Unsaved = (p: { why: string | null; busy: boolean; onAnyway: () => void }) => (
+  <Alert severity="error" sx={{ mt: 1 }}>
+    {p.why}
+    <Box sx={{ mt: 1 }}>
+      <Button variant="outlined" loading={p.busy} onClick={p.onAnyway}>
+        Replace it anyway
+      </Button>
+    </Box>
+  </Alert>
 );
 
 export interface Figure {

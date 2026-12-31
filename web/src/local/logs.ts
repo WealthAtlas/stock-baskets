@@ -79,6 +79,10 @@ export async function call<T>(
   }
 }
 
+export const clear = (): void => {
+  rows = [];
+};
+
 /** Newest first. */
 export function show(x: { source: string; problems: boolean; q: string }) {
   const q = x.q.toLowerCase();

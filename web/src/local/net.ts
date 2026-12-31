@@ -45,13 +45,15 @@ export async function runner<T>(path: string, body?: object): Promise<T> {
   const code = localStorage.getItem(CODE);
   if (!code)
     throw new NoAnswer(
-      'This needs the wealth-runner on the Mac. There, put its code in Settings',
+      'This needs the wealth-runner on the Mac. There, put its access key in Settings → Runner',
       401
     );
   try {
     return await send<T>(path, code, body);
   } catch (e) {
-    if (e instanceof NoAnswer && e.status === 401) localStorage.setItem(REFUSED, 'yes');
+    // a late answer to an earlier code says nothing about the one that is here now
+    if (e instanceof NoAnswer && e.status === 401 && localStorage.getItem(CODE) === code)
+      localStorage.setItem(REFUSED, 'yes');
     throw e;
   }
 }
@@ -65,7 +67,7 @@ export const codeState = () => ({
 /** Tried first. '' takes it out. */
 export async function saveCode(typed: string): Promise<void> {
   const code = typed.trim();
-  if (/[^\x21-\x7e]/.test(code)) throw new Refused('That is not the code');
+  if (/[^\x21-\x7e]/.test(code)) throw new Refused('That is not the access key');
   if (code) await send('/check', code);
   localStorage.setItem(CODE, code);
   localStorage.removeItem(REFUSED);
