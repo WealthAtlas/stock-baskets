@@ -1,6 +1,6 @@
 - The repo is `stock-baskets`. Its gate goes on a `CHECK` line: `CHECK stock-baskets: pnpm --dir web install --frozen-lockfile && pnpm --dir mcp install --frozen-lockfile && node ops/check.mjs`. When `web/` changes, add `&& pnpm --dir web build`.
 - Say for each change which part it is in (business, Claude's questions, technical, UI: the table in `docs/architecture.md`), and list the files.
-- Patterns from `../intraday-trading` and `../wealth-atlas` are copied and trimmed, never imported. Name the file to copy from.
+- Patterns from `../wealth-atlas` are copied and trimmed, never imported. Name the file to copy from.
 - Figures are worked out in `web/src/business/` and from the events, never stored, never in a page, never by Claude. Code that works out a figure or decides on an alert goes on the `MONEY` list in `ops/check.mjs`.
 - A change to the tables must open the owner's existing database and their last backup without losing a row. Say how, and name the test.
 - A new data source is only a free one. Call it first, and write what you saw, with the date, in `docs/data-sources.md`.

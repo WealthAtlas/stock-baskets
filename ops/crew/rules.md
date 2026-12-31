@@ -9,5 +9,5 @@
 - Never put a holding, an amount or a key of the owner's in the repo, a story file or a pull request. Use made-up baskets.
 - Developers change files only in their worktree. In a new one run `pnpm --dir web install --frozen-lockfile` once. One commit, then `git push -u origin HEAD`.
 - A story that finishes a task in `docs/plan.md` deletes it there, and one that makes a doc wrong fixes the doc, in the same commit.
-- Another project's folder, such as `../intraday-trading`, is only for reading patterns. Never change it.
+- Another project's folder, such as `../wealth-atlas`, is only for reading patterns. Never change it.
 - The owner is an expert in finance, software and data: be direct, bring numbers, skip finance lessons and disclaimers.
