@@ -14,6 +14,7 @@ apps read as one: its colours, type and glass are in `theme.ts`. The frame is `L
 | Lines over time; a basket against its indexes; money against what was put in; parts of a whole | `Lines`; `GrowthLines`; `MoneyLines`; `Pie`, all in `Chart.tsx`. No other chart library |
 | A page's title with its buttons and the way back | `PageHead` |
 | A titled card. `padded` for anything but a table | `Section` |
+| Whether something is on, off or stopped, beside a card's title | `Status` |
 | A page's figures: the main one large, the rest on a strip | `StatRow`; `StatStrip` and `Stat` by themselves |
 | Nothing there yet, with the action that fills it | `Empty` |
 

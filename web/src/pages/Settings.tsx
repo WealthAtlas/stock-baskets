@@ -1,9 +1,9 @@
-import { Alert, Button, Card, Stack, Typography } from '@mui/material';
+import { Alert, Button, Stack, Typography } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { BackupSection } from '../Backup';
 import { SyncSection } from '../Sync';
 import { moment, usePoll, usePost, type SettingsPage } from '../api';
-import { Field, Loaded, PageHead, Section, SELECT } from '../ui';
+import { Field, Loaded, PageHead, Section, SELECT, Status } from '../ui';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -38,57 +38,48 @@ function Form({ p }: { p: SettingsPage }) {
         void send();
       }}
     >
-      <Stack spacing={3}>
-        <Card sx={{ p: 2 }}>
-          <Stack spacing={2} sx={{ maxWidth: 720 }}>
-            <div>
-              <Typography component="h2" variant="subtitle1">
-                Claude
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Finds stocks from the bio and checks them on the web, through the Claude Code CLI.
-                “Discuss with Claude” opens the same command.
-              </Typography>
-            </div>
+      <Section title="Ask Claude in the app" padded>
+        <Stack spacing={2} sx={{ maxWidth: 720 }}>
+          <Typography variant="body2" color="text.secondary">
+            Finds stocks from the bio and checks them on the web, through the Claude Code CLI.
+            “Discuss with Claude” opens the same command.
+          </Typography>
+          <Field
+            label="Command"
+            {...field('command')}
+            helperText="Such as claude-sahaj, or claude-personal --provider anthropic. A program, not an alias"
+          />
+          <Stack direction="row" spacing={2}>
+            <Field select label="Model" slotProps={SELECT} {...field('model')}>
+              {p.models.map(m => (
+                <option key={m}>{m}</option>
+              ))}
+            </Field>
             <Field
-              label="Command"
-              {...field('command')}
-              helperText="Such as claude-sahaj, or claude-personal --provider anthropic. A program, not an alias"
-            />
-            <Stack direction="row" spacing={2}>
-              <Field select label="Model" slotProps={SELECT} {...field('model')}>
-                {p.models.map(m => (
-                  <option key={m}>{m}</option>
-                ))}
-              </Field>
-              <Field
-                select
-                label="Effort"
-                slotProps={SELECT}
-                {...field('effort')}
-                helperText="More takes longer and uses more of your limit"
-              >
-                {EFFORTS.map(m => (
-                  <option key={m}>{m}</option>
-                ))}
-              </Field>
-            </Stack>
-            {attempt.err && <Alert severity="error">{attempt.err}</Alert>}
-            <Stack direction="row" spacing={2} alignItems="center">
-              <Button variant="outlined" onClick={tryClaude} loading={attempt.busy}>
-                Save and try Claude
-              </Button>
-            </Stack>
+              select
+              label="Effort"
+              slotProps={SELECT}
+              {...field('effort')}
+              helperText="More takes longer and uses more of your limit"
+            >
+              {EFFORTS.map(m => (
+                <option key={m}>{m}</option>
+              ))}
+            </Field>
           </Stack>
-        </Card>
-        {save.err && <Alert severity="error">Not saved: {save.err}</Alert>}
-        <Stack direction="row" spacing={2} alignItems="center">
-          <Button type="submit" variant="contained" loading={save.busy}>
-            Save settings
-          </Button>
-          {done && <Typography variant="body2">{done}</Typography>}
+          {attempt.err && <Alert severity="error">{attempt.err}</Alert>}
+          {save.err && <Alert severity="error">Not saved: {save.err}</Alert>}
+          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Button type="submit" variant="contained" loading={save.busy}>
+              Save
+            </Button>
+            <Button variant="outlined" onClick={tryClaude} loading={attempt.busy}>
+              Save and try Claude
+            </Button>
+            {done && <Typography variant="body2">{done}</Typography>}
+          </Stack>
         </Stack>
-      </Stack>
+      </Section>
     </form>
   );
 }
@@ -113,8 +104,15 @@ function Code(p: {
     }
   };
   const works = p.on && !p.refused;
+  const status = works ? (
+    <Status is="on" label="On" />
+  ) : p.on ? (
+    <Status is="stopped" label="Code refused" />
+  ) : (
+    <Status is="off" label="Off" />
+  );
   return (
-    <Section title={p.title} padded>
+    <Section title={p.title} action={status} padded>
       <Stack spacing={2} sx={{ maxWidth: 720 }}>
         <Typography variant="body2" color="text.secondary">
           {p.about}
@@ -159,12 +157,10 @@ function Code(p: {
 }
 
 function RunnerSection({ p, again }: { p: SettingsPage; again: () => void }) {
-  const about =
-    'The wealth-runner on this Mac gets the prices, runs Claude and writes the backups for this page. It runs what it is told, so it asks for a code.';
   return (
     <Code
       title="Wealth runner"
-      about={p.runner.on && !p.runner.refused ? `${about} It is on.` : about}
+      about="The wealth-runner on this Mac gets the prices, runs Claude and writes the backups for this page. It runs what it is told, so it asks for a code."
       file="~/Library/Application\ Support/wealth-runner/code"
       path="/runner-code"
       {...p.runner}
@@ -183,7 +179,7 @@ function ClaudeCode({ p, again }: { p: SettingsPage; again: () => void }) {
   return (
     <Code
       title="Claude Code"
-      about={on && !refused ? `${about} It is on. ${last}` : about}
+      about={on && !refused ? `${about} ${last}` : about}
       file="stock-baskets/mcp/.token"
       path="/claude-code"
       on={on}
@@ -203,14 +199,14 @@ export default function Settings() {
           <>
             {/* every page and the work beside them start again with the code */}
             <RunnerSection p={p} again={() => location.reload()} />
-            <SyncSection again={reload} />
             {!p.away && (
               <>
-                <BackupSection state={p.backup} again={reload} />
-                <ClaudeCode p={p} again={reload} />
                 <Form p={p} />
+                <ClaudeCode p={p} again={reload} />
               </>
             )}
+            <SyncSection again={reload} />
+            {!p.away && <BackupSection state={p.backup} again={reload} />}
           </>
         )}
       </Loaded>

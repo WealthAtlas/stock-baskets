@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Card,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -182,6 +183,15 @@ export function Section({
     </Card>
   );
 }
+
+/** Whether something works, beside the title of its `Section`. `stopped`: it needs the user. */
+export const Status = ({ label, is }: { label: string; is: 'on' | 'off' | 'stopped' }) => (
+  <Chip
+    size="small"
+    label={label}
+    color={({ on: 'primary', off: 'default', stopped: 'warning' } as const)[is]}
+  />
+);
 
 export interface Figure {
   label: string;

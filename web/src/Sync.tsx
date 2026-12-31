@@ -1,7 +1,8 @@
-import { Alert, AlertTitle, Button, Stack, Typography } from '@mui/material';
+import { ContentCopy } from '@mui/icons-material';
+import { Alert, AlertTitle, Button, IconButton, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { moment, usePoll, usePost, type SyncState } from './api';
-import { Field, Section } from './ui';
+import { Field, Section, Status } from './ui';
 
 /** On every page: what stops the sync until the user answers. */
 export function SyncNotice() {
@@ -82,6 +83,38 @@ function Connect({ again }: { again: () => void }) {
   );
 }
 
+/** To paste on the other device. */
+function KeyId({ id }: { id: string }) {
+  const [said, setSaid] = useState('');
+  const copy = () =>
+    navigator.clipboard.writeText(id).then(
+      () => setSaid('Copied.'),
+      () => setSaid('Not copied: select it instead.')
+    );
+  return (
+    <Stack direction="row" spacing={1} alignItems="center">
+      <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+        Key ID: <code>{id}</code>
+      </Typography>
+      <IconButton size="small" aria-label="Copy the key ID" onClick={copy}>
+        <ContentCopy fontSize="small" />
+      </IconButton>
+      <Typography variant="body2" role="status">
+        {said}
+      </Typography>
+    </Stack>
+  );
+}
+
+function SyncStatus({ x }: { x: SyncState }) {
+  if (!x.key) return <Status is="off" label="Off" />;
+  return x.conflict || x.too_large ? (
+    <Status is="stopped" label="Stopped" />
+  ) : (
+    <Status is="on" label="On" />
+  );
+}
+
 export function SyncSection({ again }: { again: () => void }) {
   const { data, reload } = usePoll<SyncState>('/sync', 15_000);
   const { busy, err, post } = usePost();
@@ -91,7 +124,7 @@ export function SyncSection({ again }: { again: () => void }) {
     again();
   };
   return (
-    <Section title="Sync" padded>
+    <Section title="Sync" action={<SyncStatus x={data} />} padded>
       <Stack spacing={2} sx={{ maxWidth: 720 }}>
         <Typography variant="body2" color="text.secondary">
           The same baskets on your phone and your Mac, encrypted before they leave the device. The
@@ -102,9 +135,7 @@ export function SyncSection({ again }: { again: () => void }) {
         {data.on && !data.key && <Connect again={changed} />}
         {data.key && (
           <>
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-              Key ID: <code>{data.key}</code>
-            </Typography>
+            <KeyId id={data.key} />
             <Typography variant="body2">
               Last sync: {data.at ? moment(data.at) : 'none'}.
               {data.unsent && ' There are changes that are not sent yet.'}
