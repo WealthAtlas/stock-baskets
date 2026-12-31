@@ -4,7 +4,6 @@ import { useMemo } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { BackupNotice } from './Backup';
 import { Layout } from './Layout';
-import Alerts from './pages/Alerts';
 import BasketPage from './pages/Basket';
 import Baskets from './pages/Baskets';
 import Dashboard from './pages/Dashboard';
@@ -31,9 +30,10 @@ export default function App() {
             <Route path="/baskets/:id" element={<BasketPage tab="now" />} />
             <Route path="/baskets/:id/results" element={<BasketPage tab="results" />} />
             <Route path="/baskets/:id/find" element={<BasketPage tab="find" />} />
+            <Route path="/baskets/:id/alerts" element={<BasketPage tab="alerts" />} />
             <Route path="/baskets/:id/changelog" element={<BasketPage tab="changelog" />} />
             <Route path="/baskets/:id/stocks/:symbol" element={<StockPage />} />
-            <Route path="/alerts" element={<Alerts />} />
+            <Route path="/alerts" element={<Navigate to="/dashboard" replace />} />
             <Route path="/logs" element={<Logs />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/:section" element={<SettingsPage />} />

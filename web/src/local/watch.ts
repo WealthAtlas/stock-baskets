@@ -95,12 +95,13 @@ export async function look(b: store.Basket, now: number): Promise<void> {
   }
 }
 
-/** Whether a look that was due an hour ago has not come. */
-export async function late(now = Date.now()): Promise<boolean> {
+/** The baskets whose look was due an hour ago and has not come. */
+export async function late(now = Date.now()): Promise<Set<number>> {
   const last = await lastLooks();
   const then = now - HOUR;
-  return (await store.baskets()).some(b => {
+  const missed = (await store.baskets()).filter(b => {
     const at = last.get(b.id);
     return at !== undefined && at < then && due(placesOf(b), at, then);
   });
+  return new Set(missed.map(b => b.id));
 }

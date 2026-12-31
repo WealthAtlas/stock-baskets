@@ -16,12 +16,12 @@ Once in each browser, `pbcopy < ~/Library/Application\ Support/wealth-runner/cod
 
 Chrome may ask once to let the site reach this computer: allow it. On the Mac use always the same browser: the data is in it. Keep the tab open for prices, alerts and backups; what was missed is caught up when you open it.
 
-## On the phone
+## On another device
 
-1. On the Mac: Settings → Sync, First device. Choose a passphrase, turn it on, and copy the key ID.
-2. On the phone: open the same address, Settings → Sync, Another device. Give the key ID and the passphrase. It is not the key of Wealth Atlas.
+1. On the device with the runner: Settings → Sync, First device. Choose a passphrase, turn it on, and copy the key ID.
+2. On the other, such as a phone: open the same address, Settings → Sync, Another device. Give the key ID and the passphrase. It is not the key of Wealth Atlas.
 
-The phone shows the baskets and records trades, money and notes. Prices there are those that the Mac sent last, at least once a day while its page is open. Scans, checks and the first buy of a new stock need the Mac.
+A device without a runner shows the baskets and records trades, money and notes. Prices there are those that the one with the runner sent last, at least once a day while its page is open. Scans, checks and the first buy of a new stock need the runner.
 If both have changed at once, both ask which copy to keep; the changes of the other are lost.
 
 ## Your data
@@ -59,7 +59,7 @@ The command that runs Claude, its model and effort are under Settings → Claude
 
 ## Alerts
 
-While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do and lists it on the Alerts page. "Read the news" under "What to do" has Claude look for
+While the page is open and the markets of a basket are too, the app looks every 30 minutes for what is new to do and lists it under Alerts of that basket. The Dashboard shows how many are open. "Read the news" under "What to do" has Claude look for
 news of what you hold.
 
 ## Show a basket in Wealth Atlas

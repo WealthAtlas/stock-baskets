@@ -16,7 +16,9 @@ Here the user is the manager, helped by code and Claude.
 ## The user
 
 One person, UK resident, expert in finance, software and data. Buys and sells by hand at their own broker. Runs the app on a MacBook that
-is almost always on, but can be offline for 20-30 minutes. On the phone the user looks at the baskets and records trades; prices, alerts and Claude come from the Mac (30 December 2026).
+is almost always on, but can be offline for 20-30 minutes. On a device without a runner, such as the phone, the user looks at the baskets and records trades; prices, alerts and Claude come from the one with it (30 December 2026).
+
+**What a device can do depends on whether it has a runner, not on whether it is a phone or a Mac** (the user, 31 December 2026): a Mac may have none, and a phone may get one later.
 
 ## A basket
 
@@ -46,7 +48,7 @@ judgement, with no fixed formulas, and the user can set their own (the user's ch
 
 1. **Baskets**: create them, add capital and assets, record buys and sells made at the broker, see growth and the changelog.
 2. **What to do now**: the first page of a basket says what to sell, trim, look at and buy today, with amounts and why, worked out from prices, news checks and limits. This is not for decisions within
-   a day: a price that is reached asks for a look, with the news. What is new there is an alert in the app.
+   a day: a price that is reached asks for a look, with the news. What is new there is an alert of that basket; there is no list across baskets (the user's choice, 31 December 2026).
    A scorecard shows what is held, and "Analyze" has Claude check and compare what is held and followed, only when the user asks, without searching for new stocks.
 3. **Finding**: one click. Claude reads bio and strategy and sets a few searches. The app scores what they find in all markets of the basket, with its own stocks. Claude checks
    the best and what is held on the web, sets the prices to act at, and says how much of the basket each deserves. The app keeps the limits and turns it into amounts. The user decides, trades, and

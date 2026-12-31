@@ -201,6 +201,10 @@ export interface Day {
 /** A basket on the dashboard. */
 export interface OnDashboard extends Summary {
   chart: Day[];
+  /** those that are not over */
+  alerts: number;
+  /** a look for alerts is overdue */
+  late: boolean;
 }
 
 /** A stock on one day: the price in today's shares; cost and value are null while none is held. */
@@ -438,14 +442,14 @@ export interface BackupState {
   /** why the last try failed, or '' */
   error: string;
   runner: RunnerCode;
-  /** the Mac does the work, not this device */
+  /** the device with the runner does the work, not this one */
   away: boolean;
 }
 
 export interface SyncState {
   /** this build has a cloud */
   on: boolean;
-  /** a device without the runner: it shows and records, the Mac does the rest */
+  /** a device without the runner: it shows and records, the one with a runner does the rest */
   away: boolean;
   /** of the copy in the cloud, or '' when this device is not connected */
   key: string;
@@ -472,7 +476,6 @@ export interface SettingsPage {
 export interface AlertRow {
   id: number;
   basket_id: number;
-  basket: string;
   symbol: string;
   name: string;
   verdict: Verdict;

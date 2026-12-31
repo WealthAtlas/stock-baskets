@@ -64,7 +64,7 @@ export function Lines<T extends { day: string }>({
 }
 
 /** A basket and what it is compared with, all from 100. */
-export function GrowthLines({ b }: { b: OnDashboard }) {
+export function GrowthLines({ b }: { b: Omit<OnDashboard, 'alerts' | 'late'> }) {
   return (
     <Lines
       rows={b.chart}

@@ -47,7 +47,7 @@ export function SyncNotice() {
         Nothing is synced until you keep one of them. The changes of the other are lost.
         {since && ` This device has changes since ${moment(since)}.`}
         {saved && ` The cloud was last saved ${moment(saved)}.`}
-        {!data.away && ' Taking the cloud’s writes a backup of this device to the Mac first.'}
+        {!data.away && ' Taking the cloud’s backs up this device first.'}
       </Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
         <Button variant="outlined" loading={busy} onClick={() => keep('keep-local')}>
@@ -178,9 +178,9 @@ export function SyncSection({ again }: { again: () => void }) {
     <Section title="Sync" action={<SyncStatus x={data} />} padded>
       <Stack spacing={2}>
         <Typography variant="body2" color="text.secondary">
-          The same baskets on your phone and your Mac, encrypted before they leave the device. The
-          Mac gets the prices and runs Claude; the phone shows them and records trades. Scans and
-          the Claude settings stay on the Mac.
+          The same baskets on all your devices, encrypted before they leave the device. A device
+          with a runner gets the prices and runs Claude; one without shows them and records trades.
+          Scans and the Claude settings stay on the device they were made on.
         </Typography>
         {!data.on && <Typography variant="body2">This build has no cloud to sync with.</Typography>}
         {data.on && !data.key && <Connect again={changed} />}

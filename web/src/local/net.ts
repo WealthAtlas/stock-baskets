@@ -45,7 +45,7 @@ export async function runner<T>(path: string, body?: object): Promise<T> {
   const code = localStorage.getItem(CODE);
   if (!code)
     throw new NoAnswer(
-      'This needs the wealth-runner on the Mac. There, put its access key in Settings → Runner',
+      'This needs a device with the wealth-runner. There, put its access key in Settings → Runner',
       401
     );
   try {

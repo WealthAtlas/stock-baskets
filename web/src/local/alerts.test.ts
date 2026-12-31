@@ -165,3 +165,15 @@ test('news that can not be read is told after all tries, until it works', async 
   await hear({ verdict: 'nothing' });
   expect((await store.alerts(1)).map(x => x.gone)).toEqual([TODAY]);
 });
+
+test('an overdue look is told of its own basket only', async () => {
+  const about = { name: 'Other', currency: 'GBP', bio: '', markets: [], indexes: [] };
+  const other = await store.createBasket(about, START);
+  const now = Date.parse('2026-03-11T12:00:00Z'); // a Wednesday, London is open
+  const none = { fresh: [], back: [], over: [] };
+  const lookedAt = (id: number, at: number) =>
+    store.saveAlerts(id, none, '2026-03-11', new Date(at).toISOString());
+  await lookedAt(1, now - 2 * DAY);
+  await lookedAt(other, now - 60_000);
+  expect(await watch.late(now)).toEqual(new Set([1]));
+});

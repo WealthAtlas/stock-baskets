@@ -1,4 +1,4 @@
-import { Button, Grid, Link as MuiLink, Stack } from '@mui/material';
+import { Alert, Button, Grid, Link as MuiLink, Stack } from '@mui/material';
 import { Link } from 'react-router';
 import { day, pct, usePoll, whole, type OnDashboard } from '../api';
 import { GrowthLines } from '../Chart';
@@ -15,6 +15,11 @@ function BasketCard({ b }: { b: OnDashboard }) {
       padded
     >
       <Stack spacing={2}>
+        {b.late && (
+          <Alert severity="warning">
+            A look at this basket is overdue, so alerts may be missing. See the Logs page.
+          </Alert>
+        )}
         <Stack direction="row" columnGap={4} rowGap={2} flexWrap="wrap" alignItems="flex-end">
           <Stat
             size="h2"
@@ -36,6 +41,14 @@ function BasketCard({ b }: { b: OnDashboard }) {
           <Stat label="Gain" value={whole(b.gain, b.currency)} color={signColor(b.gain)} />
           <Stat label="Cash to invest" value={whole(b.cash, b.currency)} />
           <Stat label="To do" value={b.to_do || 'Nothing'} />
+          <Stat
+            label="Alerts"
+            value={
+              <MuiLink component={Link} to={`/baskets/${b.id}/alerts`}>
+                {b.alerts || 'None'}
+              </MuiLink>
+            }
+          />
         </Stack>
         <GrowthLines b={b} />
       </Stack>

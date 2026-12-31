@@ -46,7 +46,7 @@ export function BackupNotice() {
     return (
       <Alert severity="warning" sx={{ mb: 3 }}>
         Without the wealth-runner there are no new prices, no Claude and no backups.{' '}
-        <Link to="/settings/runner">Set it up</Link>, or, on a device that is not the Mac,{' '}
+        <Link to="/settings/runner">Set it up</Link>, or, on a device without one,{' '}
         <Link to="/settings/sync">connect to your sync</Link>.
       </Alert>
     );

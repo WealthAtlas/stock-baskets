@@ -47,7 +47,7 @@ async function fetchOne(s: Source, again: boolean): Promise<void> {
  * `again` puts the script's answer in the place of all that it gave before, for a script that was wrong.
  */
 export async function refresh(basketId?: number, symbol?: string, again = false): Promise<void> {
-  if (away()) return; // the Mac does it, and a failure saved here would be sent to it
+  if (away()) return; // the device with the runner does it, and a failure saved here would be sent to it
   await navigator.locks.request('stock-baskets prices', async () => {
     const wanted = (await sources()).filter(
       s =>

@@ -140,7 +140,7 @@ export const sync = createSync<Copy>({
 export const catchUp = () =>
   Promise.race([sync.catchUp(), new Promise(resolve => setTimeout(resolve, PATIENCE))]);
 
-/** A device without the runner, such as the phone: it shows and records, and the Mac does the rest. */
+/** A device that syncs and has no runner: it shows and records, and the one with a runner does the rest. */
 export const away = () => sync.status().enabled && !codeState().on;
 
 /** For the pages. `on`: this build has a cloud. */

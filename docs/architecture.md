@@ -74,7 +74,7 @@ subject: a second one gets its own file and a row here.
 
 | Page or piece | In `web/src/` |
 |---|---|
-| Dashboard; list of baskets; one basket; one stock; alerts; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Alerts`, `Logs`, `Settings` |
+| Dashboard; list of baskets; one basket; one stock; alerts of a basket; logs; settings | `pages/Dashboard`, `Baskets`, `Basket`, `Stock`, `Alerts`, `Logs`, `Settings` |
 | The tabs of a basket: What to do; Find stocks; Performance; Changelog, of a stock too | `pages/Now`; `Find`; `Results`; `Changelog` |
 | What Claude found, and how far it is | `pages/Check` |
 | What a company does and its figures, on the page of a stock | `pages/Company`, from `company` in `local/finder` |
@@ -103,7 +103,7 @@ pnpm --dir web build                # only to try a build: the published one is 
 - **A backup is written to the Mac** (`~/Library/Application Support/wealth-runner/backups/stock-baskets/`) within a minute of each change, and once a day for the prices. The runner keeps the last
   10, and the last of each of 30 days. An empty database is never written, and offers the last backup. What a restore, a file or the cloud is about to replace is written first, under `stock-baskets/replaced`: among the backups
   it would be the last one. When that fails, nothing is replaced until the user says "anyway". A dev server writes under `stock-baskets-dev`. An imported file never sets the command that runs Claude.
-- **The phone has the same data by sync,** through an encrypted copy in the cloud. Each sync replaces one side, so every change to a synced table goes through `store.write`, or a pull
+- **Every device has the same data by sync,** through an encrypted copy in the cloud. Each sync replaces one side, so every change to a synced table goes through `store.write`, or a pull
   erases it. What is synced and when: `sync.md`.
 - **A new version of the tables** is a version in `local/db.ts` with its upgrade, `VERSION` in `local/backup.ts` with a way to read an older backup, and `VERSION` in `local/sync.ts`. A new table is added to `KEPT`
   and so synced whole, unless `sync.ts` says otherwise.
@@ -318,7 +318,7 @@ minutes after a close, later when the page was closed then. `business/alerts.ts`
   3 times on a day is an alert. Every answer is kept (table `news`).
 - **No price to act on** sets off nothing and ends nothing. Nor does a basket without a known value.
 - **What came and went while the page was closed is not told:** an alert is about what to do now.
-- **A watcher that stopped must be noticed:** the Alerts page shows the last look and says when one is overdue. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
+- **A watcher that stopped must be noticed:** the Alerts tab of a basket shows its last look, and says when one is overdue, as the Dashboard does. Prices of a held stock that could not be read for a day, or that are older than 5 days, are
   an alert. Nothing is told while the page is closed.
 
 ## Wealth Atlas

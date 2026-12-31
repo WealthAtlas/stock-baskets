@@ -1,7 +1,6 @@
 import {
   Article,
   Dashboard,
-  Notifications,
   Settings,
   ShoppingBasket,
   type SvgIconComponent,
@@ -28,7 +27,6 @@ import { ambientLight, glass } from './theme';
 const NAV: { path: string; label: string; icon: SvgIconComponent }[] = [
   { path: '/dashboard', label: 'Dashboard', icon: Dashboard },
   { path: '/baskets', label: 'Baskets', icon: ShoppingBasket },
-  { path: '/alerts', label: 'Alerts', icon: Notifications },
   { path: '/logs', label: 'Logs', icon: Article },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];

@@ -15,7 +15,7 @@ The latest scan alone takes 89 KB.
 | Tables | Synced | Why |
 |---|---|---|
 | `baskets`, `bios`, `strategies`, `events`, `assets`, `splits`, `fetches`, `rules`, `alerts`, `watched` | all | |
-| `prices` | all | The phone can't fetch any. Estimate with made-up prices: 60 stocks for 2 years take 255 KB |
+| `prices` | all | A device without a runner can't fetch any. Estimate with made-up prices: 60 stocks for 2 years take 255 KB |
 | `cases`, `analyses`, `news` | the latest of each stock or basket; of `news` also the last with an answer | The app reads only these. The older ones are for looking back |
 | `scans` | no | Too large, and only the Mac can scan |
 | `settings` | no | The command that starts Claude is of the Mac |
@@ -33,7 +33,7 @@ Backups to the disk still hold everything.
   stops in a hidden tab, and the Mac's tab usually is one.
 - **Sync never holds up the other work** for more than 20 seconds.
 - **A job doesn't stop a pull.** It is already made for a basket that changes while it runs, and its own tables are not touched.
-- **New prices are pushed once a day,** and with any other change. Each push can turn an edit that is being made on the phone into a conflict, so
+- **New prices are pushed once a day,** and with any other change. Each push can turn an edit that is being made on another device into a conflict, so
   not every half hour.
 - **Without the runner's code a device does no background work but sync:** no prices, no alerts. The notice about the missing code is not
   shown on a linked device.
@@ -44,7 +44,7 @@ Backups to the disk still hold everything.
 
 - Settings → Sync: set up (only on a device that has baskets), connect to an existing key, key ID, last sync, disconnect. As in Wealth Atlas.
 - On every page: the conflict with its two answers, that the data is too large, or that the passphrase is missing.
-- **On the phone:** look at everything but scans, record trades, money and notes. A first buy of a new stock, scans, checks and news need the Mac
+- **Without a runner:** look at everything but scans, record trades, money and notes. A first buy of a new stock, scans, checks and news need the runner
   and say so.
 
 `product.md`, `architecture.md`, `bugs.md` and the README of `stock-baskets` say that there is no phone and one browser: they change with it.
@@ -56,4 +56,4 @@ and during a pull; a trade on the phone while the Mac scans; a restore counts as
 
 ## Accepted
 
-Two devices that edit at once: the user keeps one side. On the Mac the lost side is in the disk backup, on the phone it is gone.
+Two devices that edit at once: the user keeps one side. With a runner the lost side is in the disk backup, without one it is gone.

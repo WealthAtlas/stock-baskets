@@ -535,18 +535,17 @@ async function addFound({ id, symbol }: Asked) {
 
 // --- alerts, settings
 
-async function showAlerts() {
-  const rows = [];
-  for (const b of await store.baskets()) {
-    const known = await store.assets(b.id);
-    for (const a of await store.alerts(b.id))
-      rows.push({ ...a, basket: b.name, name: known.get(a.symbol)?.name ?? '' });
-  }
-  rows.sort((a, z) => (a.at < z.at ? 1 : a.at > z.at ? -1 : z.id - a.id));
+/** A device that syncs without a runner doesn't look itself, so nothing is overdue there. */
+const overdue = async () => (away() ? new Set<number>() : watch.late());
+
+async function showAlerts({ id }: Asked) {
+  await find(id);
+  const known = await store.assets(id);
+  const rows = (await store.alerts(id)).map(a => ({ ...a, name: known.get(a.symbol)?.name ?? '' }));
   return {
-    rows: rows.slice(0, 200),
-    checked: lastOf((await store.watched()).values()),
-    late: !away() && (await watch.late()),
+    rows: rows.reverse().slice(0, 200), // the newest first
+    checked: (await store.watched()).get(id) ?? null,
+    late: (await overdue()).has(id),
   };
 }
 
@@ -598,19 +597,27 @@ const ROUTES: Record<string, Route> = {
   'GET /baskets': async () =>
     Promise.all((await store.baskets()).map(b => head(b, todayIn(MARKETS[b.currency])))),
   /** Every basket over time, against what it is compared with. */
-  'GET /dashboard': async () =>
-    Promise.all(
+  'GET /dashboard': async () => {
+    const missed = await overdue();
+    return Promise.all(
       (await store.baskets()).map(async b => {
         const today = todayIn(MARKETS[b.currency]);
-        const [events, closes, indexes] = await Promise.all([
+        const [events, closes, indexes, alerts] = await Promise.all([
           store.events(b.id),
           store.prices(b.id),
           indexPrices(b),
+          store.alerts(b.id),
         ]);
         const chart = overview.chart(events, closes, indexes, today);
-        return { ...(await head(b, today)), chart };
+        return {
+          ...(await head(b, today)),
+          chart,
+          alerts: alerts.filter(a => a.gone === null).length,
+          late: missed.has(b.id),
+        };
       })
-    ),
+    );
+  },
   'POST /baskets': async ({ body }) => {
     const home = currencyOf(text(body, 'currency'));
     const chosen = knownMarkets(maybeTexts(body, 'markets') ?? []);
@@ -687,14 +694,13 @@ const ROUTES: Record<string, Route> = {
     await jobs.start(id, 'news');
     return ok;
   },
+  'GET /baskets/:id/alerts': showAlerts,
   /** How far Claude is with a scan or a check, or why the last one failed. */
   'GET /baskets/:id/job': ({ id }) => jobs.show(id),
   'GET /baskets/:id/find': showFinder,
   'POST /baskets/:id/find/rules': saveRules,
   'POST /baskets/:id/find/scan': startScan,
   'POST /baskets/:id/find/add/:symbol': addFound,
-
-  'GET /alerts': showAlerts,
 
   'GET /logs': ({ query }) =>
     logs.show({
