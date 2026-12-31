@@ -1,5 +1,8 @@
 /** What the page has the runner do: scripts in a locked Node, really run here; Claude's arguments and answers; Yahoo's session. */
 import { execFile } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { argumentsFor, read } from './claude';
 import { runner } from './net';
@@ -11,16 +14,20 @@ vi.mock('./net', async original => ({ ...(await original<object>()), runner: vi.
 
 // --- price scripts
 
-/** As the runner does it. */
+const onMac = process.platform === 'darwin';
+/** As the runner does it. Only a Mac has the sandbox: elsewhere (the CI) just the Node inside it. */
 function reallyRun() {
   let ended: Promise<object>;
   vi.mocked(runner).mockImplementation(async (path, body) => {
     if (path !== '/run') return ended;
     const { program, args, input, timeout, env } = body as Program;
-    expect(program).toBe('node');
+    expect(program).toBe('/usr/bin/sandbox-exec');
+    const what: [string, string[]] = onMac
+      ? [program, args]
+      : [process.execPath, args.slice(args.indexOf('node') + 1)];
     ended = new Promise(resolve => {
       const how = { env, timeout, killSignal: 'SIGKILL' as const };
-      const child = execFile(process.execPath, args, how, (e, stdout, stderr) =>
+      const child = execFile(...what, how, (e, stdout, stderr) =>
         resolve({ state: 'done', stdout, stderr, stopped: e?.killed ? 'time' : '' })
       );
       child.stdin!.end(input);
@@ -47,6 +54,28 @@ test('a script reads no files, starts no programs and sees no settings', async (
   const env = await go(given('Object.keys(process.env).join()'));
   expect(JSON.stringify(env)).not.toMatch(/HOME|PATH|\bUSER\b/);
 });
+
+test.runIf(onMac)(
+  'a script reaches no program on this Mac, by a port or a unix socket',
+  async () => {
+    reallyRun();
+    const [port, unix] = [createServer(x => x.end()), createServer(x => x.end())];
+    const path = join(tmpdir(), `baskets-${process.pid}.sock`);
+    await new Promise<void>(resolve => port.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>(resolve => unix.listen(path, resolve));
+    for (const where of [
+      { host: '127.0.0.1', port: (port.address() as AddressInfo).port },
+      { path },
+    ]) {
+      const { error } = await go(`exports.getValue = () => new Promise((resolve, reject) =>
+      process.getBuiltinModule('node:net').connect(${JSON.stringify(where)})
+        .on('connect', () => resolve(1)).on('error', reject))`);
+      expect(error).toContain('EPERM');
+    }
+    port.close();
+    unix.close();
+  }
+);
 
 test('a script that is wrong or never ends gives an error', async () => {
   reallyRun();

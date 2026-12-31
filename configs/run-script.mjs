@@ -1,6 +1,7 @@
-// Runs one price script: {script, from, to} on stdin, its answer on stdout. web/src/local/scripts.ts starts it, in a Node that may use the network and nothing else.
+// Runs one price script: {script, from, to} on stdin, its answer on stdout. web/src/local/scripts.ts starts it, in a Node that may use the web and nothing else.
 import { readFileSync } from "node:fs";
 
+for (const name of Object.keys(process.env)) delete process.env[name]; // the user's name and folders
 const { script, from, to } = JSON.parse(readFileSync(0, "utf8"));
 const say = (...x) => console.error(...x); // stdout carries only the answer
 const reply = (x) =>

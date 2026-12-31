@@ -1,5 +1,5 @@
 /**
- * Runs an asset's price script in the wealth-runner, where it may use the network and nothing else. The answer is checked here,
+ * Runs an asset's price script in the wealth-runner, where it may use the web and nothing else. The answer is checked here,
  * so that a broken script gives an error and never a wrong price.
  */
 import { isDay, type Day } from '../business/days';
@@ -47,8 +47,25 @@ export function read(answer: unknown, since: Day, until: Day): Answer {
   };
 }
 
-/** Node with the network and nothing else: no files, no other programs, no settings. The code of the runner is a file too. */
-const LOCKED = ['--permission', '--allow-net', '--input-type=module', '-e', source];
+/**
+ * macOS's own sandbox around Node: the web, and nothing of this Mac. Node's `--allow-net` alone also reaches unix sockets and every
+ * local port, and there are programs behind those that do as they are told: a terminal, a broker's gateway.
+ */
+const SANDBOX = `(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(deny process-fork)
+(deny signal)
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(allow network-outbound (remote tcp "*:443") (remote tcp "*:80"))
+(deny network-outbound (remote tcp "localhost:*"))`;
+
+/** Node with no files and no other programs. The code of the runner is a file too. */
+const LOCKED = [
+  ...['-p', SANDBOX],
+  ...['node', '--permission', '--allow-net', '--input-type=module', '-e', source],
+];
 const TIMEOUT = 120_000;
 
 /** `{ok: what the script gave}`, or `{error}` for the user. */
@@ -59,7 +76,7 @@ export async function start(
   timeout = TIMEOUT
 ): Promise<{ ok?: unknown; error?: string }> {
   const input = JSON.stringify({ script, from, to });
-  const program = { program: 'node', args: LOCKED, input, timeout, env: {} };
+  const program = { program: '/usr/bin/sandbox-exec', args: LOCKED, input, timeout };
   const { stdout, stderr, stopped } = await result(ONLY_NOW, 'script', program);
   if (stopped === 'time')
     return { error: `The script did not finish in ${timeout / 1000} seconds` };

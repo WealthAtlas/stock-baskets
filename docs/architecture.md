@@ -151,7 +151,8 @@ The one piece of maths that everything rests on. Holdings, value and unit price 
 
 ## Prices
 
-An asset's script runs on the Mac, in its own Node process with the network and nothing else, for at most 2 minutes: `local/scripts.ts` has the runner start it, locked down, and checks its answer:
+An asset's script runs on the Mac, in its own Node process with the web (ports 80 and 443) and nothing else, for at most 2 minutes. `local/scripts.ts` has the runner start it inside macOS's sandbox, as Node's own lock still lets
+a script reach other programs on the Mac (cmux, IB Gateway), and checks its answer:
 
 ```js
 exports.getPrices = async (from, to) => ({
