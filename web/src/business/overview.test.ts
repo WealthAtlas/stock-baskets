@@ -11,6 +11,8 @@ import {
   stockChart,
   summary,
   track,
+  irr,
+  yearly,
 } from './overview';
 
 const [MON, TUE, WED] = ['2026-03-02', '2026-03-03', '2026-03-04'];
@@ -216,4 +218,39 @@ it('says how it did lately against the index, and the worst fall', () => {
     growth: [null, null, expect.any(Number)],
   });
   expect(track([], ['I'])).toEqual([]);
+});
+
+describe('the return of a year', () => {
+  const [START_DAY, LATER, END] = ['2025-01-01', '2025-10-20', '2026-01-01']; // 365 and 73 days before the end
+
+  it('goes by when the money came and went', () => {
+    const flows = [
+      { day: START_DAY, amount: 1000 },
+      { day: LATER, amount: 500 },
+    ];
+    expect(irr(flows, 1000 * 1.3 + 500 * 1.3 ** 0.2, END)).toBeCloseTo(0.3, 9);
+    flows[1].amount = -500;
+    expect(irr(flows, 1000 * 0.8 - 500 * 0.8 ** 0.2, END)).toBeCloseTo(-0.2, 9);
+    expect(irr(flows.slice(0, 1), 0, END)).toBeNull(); // all lost
+  });
+
+  it('gives an index the same money on the same days', () => {
+    const events = [ev(1, START_DAY, 'money_in', 1000), ev(2, LATER, 'money_in', 1000)];
+    // money that came after the rise has none of it
+    const index = closes({ I: { [START_DAY]: 100, [LATER]: 150, [END]: 150 } });
+    const x = yearly(events, new Map(), index, END);
+    expect(x['']).toBeCloseTo(0, 6); // all in cash
+    const rate = x.I! / 100;
+    expect(1000 * (1 + rate) + 1000 * (1 + rate) ** 0.2).toBeCloseTo(2500, 6);
+  });
+
+  it('is unknown too early, without a price or without capital', () => {
+    const events = [ev(1, START_DAY, 'money_in', 1000), ev(2, START_DAY, 'buy', 600, 'A', 6)];
+    const a = closes({ A: { [START_DAY]: 100 } });
+    const at = (day: string) => yearly(events, a, closes({ I: {} }), day);
+    expect(at('2025-06-29')['']).toBeNull(); // 179 days
+    expect(at('2025-06-30')).toEqual({ '': expect.closeTo(0, 6), I: null });
+    expect(yearly(events, new Map(), new Map(), END)).toEqual({ '': null });
+    expect(yearly([], new Map(), new Map(), END)).toEqual({ '': null });
+  });
 });

@@ -388,7 +388,13 @@ export function BioDialog({ basket: b, onSaved, onClose }: Props) {
         </Alert>
       )}
       <Field label="Name" required {...field('name')} />
-      <Field label="Bio" multiline minRows={3} {...field('bio')} />
+      <Field
+        label="Bio"
+        multiline
+        minRows={3}
+        {...field('bio')}
+        helperText="Say how much you could stand to lose: Claude aims for the highest return that this allows."
+      />
       {x.bio.trim() !== b.bio && <Field label="Why the bio changed" multiline {...field('note')} />}
       <MarketsAndIndex
         currency={b.currency}

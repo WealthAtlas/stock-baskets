@@ -217,6 +217,31 @@ export function merge(summary: Info, quote: Info): Info {
 
 const round = (x: number) => (Number.isInteger(x) ? x : Math.round(x * 1e4) / 1e4);
 
+/** An estimate by fewer is an opinion, and taken as unknown. */
+const ANALYSTS = 3;
+
+/** What analysts expect of the next financial year, in %. A share of the old estimate, so its currency doesn't matter. */
+function expected(info: Info) {
+  const years = Array.isArray(info.trend) ? info.trend.filter(isObject) : [];
+  const next = years.find(x => x.period === '+1y') ?? {};
+  const at = (part: string, key: string) => {
+    const x = isObject(next[part]) ? next[part][key] : null;
+    const raw = isObject(x) ? x.raw : x;
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  };
+  const known = (part: string) => (at(part, 'numberOfAnalysts') ?? 0) >= ANALYSTS;
+  const sales = known('revenueEstimate') ? at('revenueEstimate', 'growth') : null;
+  const [now, before] = [at('epsTrend', 'current'), at('epsTrend', '90daysAgo')];
+  return {
+    sales_growth_expected: sales === null ? null : round(sales * 100),
+    // over its size without the sign, so that a smaller loss is a rise; Yahoo's 0 is a gap
+    profit_estimate_change_90d:
+      known('earningsEstimate') && now && before
+        ? round(((now - before) / Math.abs(before)) * 100)
+        : null,
+  };
+}
+
 /** Yahoo's answer under our names. Null is unknown. Growth here is of the last quarter on the same one a year before. */
 export function read(symbol: string, info: Info): Known {
   if (typeof info.currency !== 'string' || !info.currency)
@@ -259,6 +284,7 @@ export function read(symbol: string, info: Info): Known {
     operating_margin: number('operatingMargins', 100),
     sales_growth_quarter: number('revenueGrowth', 100),
     profit_growth_quarter: number('earningsGrowth', 100),
+    ...expected(info),
     dividend_yield: number('dividendYield'),
     change_52w: number('fiftyTwoWeekChangePercent'),
     high_52w: number('fiftyTwoWeekHigh', price),

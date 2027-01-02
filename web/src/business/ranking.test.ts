@@ -11,6 +11,7 @@ import {
   score,
   sectorMedians,
   shortlist,
+  stuck,
   type Candidate,
   type Figures,
   type Row,
@@ -175,13 +176,15 @@ describe('the scores', () => {
     const by = run([
       stock('OK'),
       { ...stock('YOUNG'), closes: new Map([...closes()].slice(-100)) },
+      { ...stock('NEW', 14), closes: new Map([...closes(14)].slice(-130)) },
       stock('THIN', 2, {}, 1e5),
       stock('NOPRICE', 2, { price: null }),
       stock('GAPS', 10, { sales_growth_quarter: null, profit_growth_quarter: null }),
     ]);
     expect(Object.fromEntries(Object.entries(by).map(([s, r]) => [s, r.why_not]))).toEqual({
       OK: '',
-      YOUNG: 'Less than a year of prices',
+      YOUNG: 'Less than half a year of prices',
+      NEW: '',
       THIN: 'Too little traded',
       NOPRICE: 'No price',
       GAPS: 'Too few figures for growth',
@@ -233,7 +236,7 @@ it('makes a shortlist from every angle, without what could not be picked', () =>
   const order = rows.map(r => r.symbol);
   const against = new Map([['S0', 'Not for this: a bank']]);
   const list = (held: Record<string, string>, no = against) =>
-    shortlist(rows, holding(held, 5), ofAll(all), 6, no);
+    shortlist(rows, holding(held, 5), ofAll(all), 6, no, {});
   const short = list({ H: 'Cars' }).map(r => r.symbol);
   const best = (letter: string, n: number) =>
     order.filter(s => s[0] === letter && s !== 'S0').slice(0, n);
@@ -250,4 +253,44 @@ it('makes a shortlist from every angle, without what could not be picked', () =>
   const full = list({ H: 'Cars', I: 'Cars' }, new Map());
   expect(full.length).toBeGreaterThan(0);
   expect(full.some(r => r.sector === 'Cars')).toBe(false);
+});
+
+it('gives what rises fastest a turn, whatever its score, when the strategy uses that', () => {
+  const steady = [0, 1, 2, 3, 4, 5, 6].map(i => stock(`S${i}`, 2 * i + 2, { roe: 30 - i }));
+  const loss = {
+    pe: null,
+    earnings_per_share: -1,
+    cash_yield: -5,
+    roe: -40,
+    operating_margin: -30,
+  };
+  const fast = stock('FAST', 30, { ...loss, pb: 30, sales_growth_quarter: 90 });
+  const raised = stock('RAISED', 40, { ...loss, pb: 30, profit_estimate_change_90d: 25 });
+  const all = [...steady, fast, raised];
+  const list = (growth: number) => {
+    const rows = score(all, NONE, NONE);
+    for (const r of rows) r.angles = ['all'];
+    const chosen = shortlist(rows, holding({}, 4), ofAll(all), 6, new Map(), { growth });
+    return chosen.map(r => r.symbol);
+  };
+  expect(list(1)).toEqual(expect.arrayContaining(['FAST', 'RAISED']));
+  expect(list(0)).not.toContain('FAST');
+  expect(list(0)).not.toContain('RAISED');
+});
+
+it('drops a new stock only when every sign points down, or it hardly moves', () => {
+  const down = {
+    ...measures(stock('A')),
+    ...{ change_6m: -20, above_50d: -5, sales_growth_quarter: -3 },
+    profit_estimate_change_90d: -10,
+    usual_daily_move: 2,
+  };
+  expect(stuck(down, false)).toContain('point down');
+  expect(stuck(down, true)).toBe(''); // a reason that figures don't show yet
+  for (const k of ['above_50d', 'sales_growth_quarter', 'profit_estimate_change_90d'])
+    expect(stuck({ ...down, [k]: 2 }, false), k).toBe('');
+  const few = { ...down, profit_estimate_change_90d: null };
+  expect(stuck(few, false)).toBe(''); // no analysts is not a bad sign
+  expect(stuck({ ...down, usual_daily_move: 0.5 }, true)).toContain('Hardly moves');
+  expect(stuck({ ...few, usual_daily_move: null }, false)).toBe('');
 });

@@ -16,6 +16,12 @@
  * Raise a question's `version` when its words or data change: it is saved with each answer.
  */
 
+/** What every basket is for. There is no target to fill in: nobody knows beforehand what a basket can return, only what may be lost. */
+export const GOAL = `The aim is the highest yearly return that the risk allowed by the description can give. There is no target and no upper limit. What counts is the likely rise for the time
+it takes, against what is lost if it goes wrong and how likely that is: not how far it could rise if all goes well, or the wildest stock would always win. Read the risk from the
+description, then the strategy. Where big swings or losses are accepted, one that moves a lot, makes a loss or hangs on one event is welcome when the gain is worth it, and a slow one is
+not. Where they say nothing of risk, take a moderate one: a fall that a diversified basket of single stocks usually has, and no bets on one event.`;
+
 /** A JSON schema, as far as it is used here. */
 export type Shape = Record<string, unknown> & { type: string | string[] };
 

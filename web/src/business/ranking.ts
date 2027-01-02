@@ -15,6 +15,8 @@ const MONTH = 21;
 const MAX_CORRELATION = 0.8;
 /** A sector with fewer known values is compared with all candidates. */
 const PEERS = 8;
+/** In % a year, over the last 3 months. Under it a stock is asleep, or held still by a takeover. How much more it should move is for Claude, by the bio. */
+const LEAST_MOVE = 13;
 /** Fewer than this say nothing of how two stocks move together. */
 const COMMON_DAYS = 120;
 
@@ -157,6 +159,8 @@ export function measures(c: Candidate): Measures {
     debt_to_equity: number(f, 'debt_to_equity'),
     sales_growth_quarter: number(f, 'sales_growth_quarter'),
     profit_growth_quarter: number(f, 'profit_growth_quarter'),
+    sales_growth_expected: number(f, 'sales_growth_expected'),
+    profit_estimate_change_90d: number(f, 'profit_estimate_change_90d'),
     // the last month is left out: what rose most in it often falls back
     return_12m: change(YEAR, MONTH),
     return_6m: change(YEAR / 2, MONTH),
@@ -238,8 +242,9 @@ export function percentile(x: number, among: readonly number[]): number {
   return (100 * (below + (equal - 1) / 2)) / (among.length - 1);
 }
 
-/** A score is known when at least half of its measures are. */
+/** A score is known when at least half of its measures are; a trend by its 6 months, or a new listing would never be found. */
 function canScore(m: Measures, name: Score): boolean {
+  if (name === 'trend' && (m.return_6m ?? null) !== null) return true;
   const parts = Object.keys(SCORES[name]);
   return parts.filter(k => (m[k] ?? null) !== null).length * 2 >= parts.length;
 }
@@ -283,9 +288,29 @@ function giveScores(rows: readonly Row[], weights: Partial<Record<Score, number>
 /** Why a stock can't be judged or sold again, or "". How much it may move is Claude's to judge. */
 function unfit(c: Candidate, m: Measures): string {
   if (number(c.figures, 'price') === null) return 'No price';
-  if (m.return_12m === null || m.volatility === null) return 'Less than a year of prices';
+  if (m.return_6m === null || m.volatility === null) return 'Less than half a year of prices';
   if (m.turnover === null || m.turnover < c.min_turnover) return 'Too little traded';
   return '';
+}
+
+/**
+ * Why a new stock has no chance worth checking to rise within months, or "". All three signs must be known and point down: a fallen
+ * stock with growing sales or rising estimates stays, and so does one without analysts. Expected sales are no sign: analysts nearly always expect more. `ahead`: there is a
+ * reason that figures don't show yet, so that they all point down is no surprise.
+ */
+export function stuck(m: Measures, ahead: boolean): string {
+  if (m.usual_daily_move !== null && m.usual_daily_move * Math.sqrt(YEAR) < LEAST_MOVE)
+    return 'Hardly moves: nothing to gain within months';
+  const { change_6m, above_50d } = m;
+  const signs = [
+    // under where it was, but over its recent average: it may be turning
+    change_6m === null || above_50d === null ? null : Math.max(change_6m, above_50d),
+    m.sales_growth_quarter,
+    m.profit_estimate_change_90d,
+  ];
+  return !ahead && signs.every(x => x !== null && x < 0)
+    ? 'Price, sales and profit estimates all point down'
+    : '';
 }
 
 /** Companies that had a figure: of fewer nothing can be said. */
@@ -301,6 +326,8 @@ const TOLD: Record<string, string> = {
   debt_to_equity: 'debt to equity',
   sales_growth_quarter: 'sales growth',
   profit_growth_quarter: 'profit growth',
+  sales_growth_expected: 'expected sales growth',
+  profit_estimate_change_90d: 'changes of profit estimates',
   return_12m: '12 months of prices',
   return_6m: '6 months of prices',
   above_200d: '200 days of prices',
@@ -403,11 +430,26 @@ export function score(
   );
 }
 
-/** New stocks that could be bought: the best of each angle, then the second best of each, and so on. */
-export function inTurns(rows: readonly Row[]): Row[] {
+/**
+ * What can lift a price within months, each with the score that must count for it: sales that grow fast, profit estimates that are
+ * raised, a price that rises more than most. Over 0 is good.
+ */
+const RISING: [Score, (r: Row) => number][] = [
+  ['growth', r => r.measures.sales_growth_quarter ?? 0],
+  ['growth', r => r.measures.profit_estimate_change_90d ?? 0],
+  ['trend', r => (r.scores.trend ?? 0) - 50],
+];
+
+/**
+ * New stocks that could be bought: the best of each angle, then the second best of each, and so on. What is RISING most takes
+ * turns too, whatever its score: a company that grows fast at a loss is poor value and quality, and would never come first.
+ */
+export function inTurns(rows: readonly Row[], weights: Partial<Record<Score, number>>): Row[] {
   const fit = rows.filter(r => !r.why_not && !r.own);
   const angles = new Set(fit.flatMap(r => r.angles));
   const lists = [...angles].map(a => fit.filter(r => r.angles.includes(a)));
+  for (const [name, of] of RISING)
+    if (weights[name]) lists.push(fit.filter(r => of(r) > 0).sort((a, b) => of(b) - of(a)));
   const out = new Set<Row>();
   for (let i = 0; lists.some(some => i < some.length); i++)
     for (const some of lists) if (i < some.length) out.add(some[i]);
@@ -420,12 +462,13 @@ export function shortlist(
   basket: Fits,
   moves: Moves,
   size: number,
-  against: ReadonlyMap<string, string>
+  against: ReadonlyMap<string, string>,
+  weights: Partial<Record<Score, number>>
 ): Row[] {
   const most = perSector(basket);
   const sectors = [...basket.held.values()];
   const fit: Row[] = [];
-  for (const r of inTurns(rows)) {
+  for (const r of inTurns(rows, weights)) {
     const no = against.get(r.symbol);
     if (no !== undefined) r.why_not = no;
     else if (r.sector && sectors.filter(s => s === r.sector).length >= most)

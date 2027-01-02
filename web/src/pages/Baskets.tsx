@@ -68,7 +68,7 @@ function NewBasket({ onClose }: { onClose: () => void }) {
         onChange={set('bio')}
         multiline
         minRows={3}
-        helperText="What it is after, how long to hold, what to avoid. Claude finds the stocks from this."
+        helperText="What it is after, how long to hold, what to avoid, and how much you could stand to lose. Claude finds the stocks from this, and aims for the highest return that the risk allows."
       />
     </FormDialog>
   );

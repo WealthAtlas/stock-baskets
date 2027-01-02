@@ -4,7 +4,7 @@ import { NoAnswer, runner } from './net';
 const HOST = 'https://query1.finance.yahoo.com';
 const HEADERS = { 'User-Agent': 'Mozilla/5.0' }; // a longer one, as a browser sends, got 429 on 30 December 2026
 const MODULES =
-  'price,summaryDetail,defaultKeyStatistics,financialData,assetProfile,calendarEvents';
+  'price,summaryDetail,defaultKeyStatistics,financialData,assetProfile,calendarEvents,earningsTrend';
 
 /** How long the runner keeps an answer, in seconds. There is a price in most of them. */
 const KEPT = 3600;

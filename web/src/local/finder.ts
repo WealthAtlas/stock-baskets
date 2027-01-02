@@ -30,6 +30,7 @@ import {
   returns,
   sectorMedians,
   shortlist,
+  stuck,
   volatility,
   type Measures,
   type Row,
@@ -458,6 +459,8 @@ async function readMarkets(
   const lacks = await missing(b, market);
   for (const x of market.rows)
     x.angles = [...byAngle].filter(([, symbols]) => symbols.has(x.symbol)).map(([name]) => name);
+  for (const x of market.rows)
+    if (!x.own && !x.why_not) x.why_not = stuck(x.measures, x.angles.includes(IDEA));
   for (const x of named)
     if (!x.left_out && !market.found.has(x.symbol)) x.left_out = 'There are no figures for it';
   const about = {
@@ -483,7 +486,7 @@ export const isStock = (a: { kind: string }) => a.kind.toLowerCase() === 'stock'
 
 /** Fills `market.foreign` from the best new stocks. A failure loses nothing: the shortlist is still checked. Returns why it failed. */
 async function takeOut(run: Run, ask: Ask, market: Market): Promise<string> {
-  const best = inTurns(market.rows)
+  const best = inTurns(market.rows, market.strategy)
     .slice(0, BEST)
     .map(r => r.symbol);
   if (!best.length) return '';
@@ -643,7 +646,14 @@ export async function scan(run: Run): Promise<void> {
   const held = new Map([...market.held].map(s => [s, market.sector(s)]));
   const fits = { held, stocks: r.stocks };
   const size = Math.min(LONG, Math.max(SHORT, Math.ceil(SPARE * placesIn(fits))));
-  const chosen = shortlist(market.rows, fits, market.moves, size, market.against());
+  const chosen = shortlist(
+    market.rows,
+    fits,
+    market.moves,
+    size,
+    market.against(),
+    market.strategy
+  );
   const couldBuy = market.rows.filter(x => chosen.includes(x) || x.own);
   const todo = [...[...market.held].sort(inOrder), ...couldBuy.map(x => x.symbol)];
   await checkAll(run, ask, market, todo);

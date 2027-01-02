@@ -5,7 +5,7 @@ Agreed with the user on 29 December 2026 and changed by them the same day (curre
 ## Why
 
 The user's wealth is mostly in low-risk, slow-growing holdings (large-cap mutual funds). This app is for a riskier part that may grow
-faster, held for the short term: longer than a day, shorter than a long-term investment. How much goes in depends on what the user has at the time: there is no fixed share.
+faster, held for the short term: longer than a day, shorter than a long-term investment. The aim is the highest yearly return that each basket's bio allows by its risk, with no target to fill in: one may be extreme, with very high swings for very high returns (the user, 2 January 2027). How much goes in depends on what the user has at the time: there is no fixed share.
 
 It is a separate app because these stocks need their own analysis and attention: something must watch them and say when to
 buy or sell. Wealth Atlas is for long-term wealth and shouldn't see the stocks inside.
@@ -28,8 +28,8 @@ is almost always on, but can be offline for 20-30 minutes. On a device without a
 | Currency | INR, USD or GBP: the money that is invested |
 | Markets | Where it buys: any of London, the US, Germany and India, whatever its currency. Prices are converted. The user's ISA is at Revolut, in GBP, which buys ASML in Germany (`ASME`, seen in their app on 29 December 2026) |
 | Indexes | What it is compared with, chosen for each basket: up to 5 listed indexes, stocks or funds, or none, converted to the basket's currency |
-| Bio | Plain words: what it is after, how long to hold, what to avoid. This replaces a fixed "theme" |
-| Strategy | How it decides, set for each basket: how valuation, quality, growth, trend and news are weighed, when to sell, and the limits. The user writes it, Claude can draft it |
+| Bio | Plain words: what it is after, how long to hold, what may be lost, what to avoid. This replaces a fixed "theme" |
+| Strategy | How it decides, set for each basket: how valuation, quality, growth, trend and news are weighed, the yearly return to aim for, when to sell, and the limits. The user writes it, Claude can draft it |
 | Capital | Money the user adds and takes out. Buys are paid from it; sales and dividends go back to it, to invest again or take out |
 | Stocks | Chosen by name from the lists of its markets. Quantity, cost, value, growth, share of the basket |
 | Growth | Of the basket, next to each of its indexes over the same time; of each asset; and how much each asset, sold ones too, contributed to it |

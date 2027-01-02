@@ -1,5 +1,5 @@
 /** What the pages show of a basket: every figure they draw is worked out here. Growth is in percent. */
-import { addDays, countUntil, inOrder, type Day } from './days';
+import { addDays, countUntil, daysBetween, inOrder, type Day } from './days';
 import {
   cash,
   change,
@@ -13,6 +13,7 @@ import {
   unitsMoved,
   type Closes,
   type Event,
+  type Prices,
 } from './growth';
 
 /** A price this many times the one before, or the inverse: rather a missing split than a real move. */
@@ -145,6 +146,60 @@ export function track(rows: ReturnType<typeof chart>, symbols: readonly string[]
       return { symbol, ...it, ahead: it.growth.map((x, i) => less(mine.growth[i], x)) };
     }),
   ];
+}
+
+/** Before this many days no return of a year is told: 5% in two weeks would be 250%. */
+const ENOUGH_DAYS = 180;
+const IN_A_YEAR = 365;
+
+/**
+ * The yearly rate at which money that came in, and went out (below 0), became `value` on `today`: the IRR, 0.1 for 10%. Null when
+ * there is none, as when all was lost.
+ */
+export function irr(
+  flows: readonly { day: Day; amount: number }[],
+  value: number,
+  today: Day
+): number | null {
+  const over = (rate: number) =>
+    sum(flows.map(f => f.amount * (1 + rate) ** (daysBetween(f.day, today) / IN_A_YEAR))) - value;
+  let [low, high] = [-0.9999, 100];
+  if (!(over(low) < 0 && over(high) > 0)) return null;
+  for (let i = 0; i < 100; i++) {
+    const middle = (low + high) / 2;
+    if (over(middle) < 0) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * The IRR of the basket, "" for its symbol, and of each index, had the same money gone into it and out of it on the same days. In
+ * percent, null while it is unknown or too early.
+ */
+export function yearly(
+  events: readonly Event[],
+  closes: Closes,
+  indexes: Closes,
+  today: Day
+): Record<string, number | null> {
+  const flows = events
+    .filter(e => e.day <= today && (e.kind === 'money_in' || e.kind === 'money_out'))
+    .map(e => ({ day: e.day, amount: e.kind === 'money_in' ? e.amount : -e.amount }));
+  const early = !flows.length || daysBetween(firstDay(events), today) < ENOUGH_DAYS;
+  const of = (value: number | null) =>
+    early || value === null ? null : pct(irr(flows, value, today));
+  const inIndex = (prices: Prices) => {
+    const worth = flows.map(f => {
+      const moved = change(prices, f.day, today);
+      return moved === null ? null : f.amount * (1 + moved);
+    });
+    return worth.every(x => x !== null) ? sum(worth) : null;
+  };
+  return {
+    '': of(history(events, closes, [today])[0].value),
+    ...Object.fromEntries([...indexes].map(([s, prices]) => [s, of(inIndex(prices))])),
+  };
 }
 
 /**

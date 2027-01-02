@@ -33,6 +33,13 @@ const GROUPS: [string, Row[]][] = [
     ],
   ],
   [
+    'What analysts expect of the next financial year',
+    [
+      ['Sales growth', 'sales_growth_expected', pct],
+      ['Profit estimate, change in 90 days', 'profit_estimate_change_90d', pct],
+    ],
+  ],
+  [
     'Price, with dividends',
     [
       ['1 month', 'change_1m', pct],

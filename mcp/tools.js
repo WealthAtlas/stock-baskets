@@ -63,6 +63,7 @@ export function register(server, relay) {
     'get_basket',
     `One basket in full: assets held with cost, value, growth and share; \`others\` (added but not held); what each asset
 contributed (\`gain\` in money, \`points\` of the basket's growth in percent; they add up to it); price problems; the changelog; the \`strategy\` and \`limits\`.
+\`track\`: for the basket (symbol "") and each index, growth in 30 and 90 days and since the start, the worst fall, and \`irr\`, in % a year: an index with the same money on the same days; null in the first 180 days.
 \`now\` is what to do today, worked out from today's prices: a line for each stock held or followed with
 - \`verdict\`: sell (the reason is gone, with a source), trim (over a limit), look (something needs the user), more, buy, wait, hold, skip; reason, quantity and amount.
 - \`case\`: Claude's last check, and the prices to act at (\`buy_at\`, \`sell_below\`, \`sell_above\`), \`review\` day, \`wrong_if\` and \`share\` of the basket. \`by\` says who set

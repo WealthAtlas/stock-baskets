@@ -46,7 +46,7 @@ currency. For a stock from another market, record the total that your broker sho
 
 ## Run a basket
 
-1. Write a bio: what it is after.
+1. Write a bio: what it is after, and how much you could stand to lose in it. Claude aims for the highest return that this allows; when the bio doesn't say, it takes a moderate risk.
 2. Under "Strategy", write how it decides, or let Claude draft it from the bio, and set your limits. Switch on parts of a share if your broker sells them.
 3. "Find stocks", in some minutes. Its picks are then followed under "What to do".
 4. Open "What to do" once a day or less. A buy needs a check of the last 14 days: "Analyze" renews them all. "To do" says what to sell, trim, look at and buy, with amounts. Trade at your broker and record it from there. Write why, without amounts: each check asks whether that reason still stands.

@@ -244,6 +244,8 @@ export interface Track {
   /** how many points the basket is ahead of it, in the same times */
   ahead: (number | null)[];
   worst_fall: number | null;
+  /** a year, by when money came and went, an index with the same money. Null too in the first 180 days */
+  irr: number | null;
 }
 
 /** A basket on the dashboard. */

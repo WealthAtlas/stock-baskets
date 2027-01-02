@@ -284,6 +284,7 @@ async function show({ id }: Asked) {
   const held = new Set(rows.map(r => r.symbol));
   const [rules, cases] = await Promise.all([rulesOf(id), store.cases(id)]);
   const drawn = overview.chart(events, closes, compared, today);
+  const yearly = overview.yearly(events, closes, compared, today);
   const now = await nowIn(b, today);
   const whole = await finder.onTheWhole(id);
   const beside = (whole as { comparison?: Compared | null } | null)?.comparison;
@@ -326,7 +327,7 @@ async function show({ id }: Asked) {
       [home.code, cash.value],
     ]),
     chart: drawn,
-    track: overview.track(drawn, [...compared.keys()]),
+    track: overview.track(drawn, [...compared.keys()]).map(t => ({ ...t, irr: yearly[t.symbol] })),
     changelog: log,
   };
 }

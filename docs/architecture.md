@@ -143,6 +143,8 @@ The one piece of maths that everything rests on. Holdings, value and unit price 
   counts instead. A price that moves by 1.7 times or more without a split is shown as a warning: it is probably one that nobody recorded.
 - **Contributions:** the units are constant between two moves of capital, so an asset's part of the growth is `its gain in that time / units`, added up over all of them.
   The parts add up to the growth exactly, sold assets, fees and dividends included.
+- **IRR** (`yearly`, `overview.ts`): the yearly rate by when capital came and went. The unit price says how the stocks did, the IRR how the user's money did. An index gets the same money on the same days. Not told in the first 180 days, where a
+  few weeks would be blown up to a year.
 - **The order within a day:** splits, then money in, then the rest as recorded.
 - **Baskets are never added up**, on the dashboard either: each is judged by itself, against its own indexes (the user's choice, 29 December 2026).
 - **No close for a day** (holiday, gap): use the last one before it, and say how old it is. No close at all: the value is unknown, not 0.
@@ -181,8 +183,9 @@ exports.getPrices = async (from, to) => ({
 The user's choice (29 December 2026): **no fixed percentages or formulas for when to buy, when to sell and how much**. Claude judges them for each stock; code gives it the figures,
 refuses what can't be right, keeps the user's limits and watches. Not intraday: a price that is reached is a reason to look at the news, never a sale by itself.
 
-- **Strategy** (table `strategies`, every version): words on how valuation, quality, growth, trend and news are weighed, and how much each score counts, 0 to 3.
+- **Strategy** (table `strategies`, every version): words on how valuation, quality, growth, trend and news are weighed, how much each score counts, 0 to 3, and the target, in % a year: 20 until the user sets another.
   The user writes it, or has Claude draft it from the bio (`advisor/strategy.ts`; saves nothing). Every question to Claude hears it. The limits are with the scan's rules (table `rules`).
+- **No target return** (the user's choice, 2 January 2027): nobody knows it beforehand. Claude aims for the most that the risk in the bio allows (`GOAL` in `advisor/model.ts`), a moderate one when it says nothing, and only for what should beat the basket's indexes. What it came to is shown as the IRR.
 - **Case** (table `cases`, every version, the last one counts; `business/case.ts`): what Claude found on one stock, its share of the basket, the price to buy at, to sell under, the
   target, the day to look again, and what would prove it wrong. Kept in the basket's currency, with the exchange rate of that day for the price in the stock's own.
   So a sell price of a foreign stock has the currency's moves in it.
@@ -228,7 +231,7 @@ flowchart LR
 ```
 
 - **Searches** (`advisor/rules.ts`, `Angle`): Claude turns bio and strategy into a few, each another way to be right for the basket, used in every market. When fewer than 3 companies pass for each stock
-  wanted, it is asked to widen them, at most twice; one that can't be used is left out when another works. They are kept while bio, strategy, markets and holdings stay the same.
+  wanted, it is asked to widen them, at most twice; one that can't be used is left out when another works. One is for fast growing sales without a filter on profit or multiples, unless the bio or strategy rules it out. They are kept while bio, strategy, markets and holdings stay the same.
   The user can set their own, one search (`from_bio` false).
 - **Claude's ideas** (`advisor/ideas.ts`; the user's choice, 31 December 2026): what a screener can't see, such as a changed business or a spin-off. Each needs a link. Code takes the symbol only when the name
   agrees (`listing`), as one from memory may be another company's, and says why one was left out. From there an idea is one more search, "Claude's idea": it takes turns with the others on the shortlist, needs a score, and
@@ -238,13 +241,16 @@ flowchart LR
 - **Read:** an equal part of the 250 for each search and market, the largest first; what one leaves goes to the others. A score is a rank among comparable stocks, so it needs all of
   these, not only the few that go on.
 - **The basket's own stocks**, held or followed, are read and scored too, past the searches. Sold ones come back only through a search.
-- **Can't be bought:** no price, under a year of prices, too little traded. How much it may move, and results that are near, are Claude's to judge.
+- **Can't be bought:** no price, under half a year of prices (a newer trend is scored by its 6 months alone), too little traded. Results that are near are Claude's to judge.
+- **No chance to rise within months** (`stuck`), new stocks only: it moves under 13% a year over the last 3 months, asleep or held still by a takeover; or the price, last quarter's sales and
+  the profit estimates all point down. One sign up keeps it, one that is unknown too, and Claude's ideas are spared the second rule: their reason isn't in the figures yet.
 - **Score:** value, quality, growth and trend, each 0 to 100: the share of comparable stocks that this one beats. The first three within the sector (with 8 or more known there),
   trend among all, without the last month. Each counts as the strategy says. A loss is the worst value, not an unknown one; a score that counts with under half of its figures is unknown,
   and then the stock is not picked. The score only decides which stocks Claude looks at.
 - **What belongs** (`advisor/belongs.ts`): Claude sees name, industry and business of the best 30, 15 in one question. When this fails, the scan goes on and says so.
 - **Shortlist:** 1.5 times the free places, 6 to 20 stocks, a third of them in one sector at most, none that moves with something held or before it (correlation over 0.8).
-- **Checks:** each stock once, 8 at a time: does something speak against buying, is it hyped, or cheap because its business is being worn away (`advisor/opinion.ts`), or does the reason in the notes of the buys still stand (`advisor/holding.ts`)? Both set the
+  Beside the searches, three more lists take turns whatever the score (`RISING`): the fastest growing sales, the profit estimates raised most, and the best trend. A company that grows fast at a loss scores badly on value and quality, and would never come first. A list is left out when the strategy doesn't use growth, or trend.
+- **Checks:** each stock once, 8 at a time: what could lift it more than the indexes, does something speak against buying, is it hyped, or cheap because its business is being worn away (`advisor/opinion.ts`), or does the reason in the notes of the buys still stand (`advisor/holding.ts`)? Both set the
   prices and the day (`advisor/levels.ts`). One stock can be checked again alone, in under a minute; that keeps its share.
 - **Comparison** (`advisor/comparison.ts`): one question over all of them, without web search, says how much of the basket each deserves, 0 for no place. When it fails, a new stock waits
   without a share and a held one keeps the one it had. It also says what a stock adds, which share a risk and what looks stronger: shown on the row of each (`ofOne`), from the last scan or analysis.

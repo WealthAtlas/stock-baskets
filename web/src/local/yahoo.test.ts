@@ -90,3 +90,32 @@ test("a search becomes Yahoo's question, and a wrong one says what there is", ()
   expect(ask({ sectors: ['Shops'] })).toThrow('No such sector');
   expect(ask({ industries: ['Cars'] })).toThrow('No such industry: Cars');
 });
+
+test('what analysts expect is known from 3 of them, and a smaller loss is a rise', () => {
+  const info = (analysts: number, now: number, before: number) =>
+    merge(
+      {
+        earningsTrend: {
+          trend: [
+            { period: '0y', revenueEstimate: { growth: { raw: 9 }, numberOfAnalysts: { raw: 9 } } },
+            {
+              period: '+1y',
+              earningsEstimate: { numberOfAnalysts: { raw: analysts } },
+              revenueEstimate: { growth: { raw: 0.71739995 }, numberOfAnalysts: { raw: analysts } },
+              epsTrend: { current: { raw: now }, '90daysAgo': { raw: before } },
+            },
+          ],
+        },
+      },
+      { currency: 'USD' }
+    );
+  const of = (...x: Parameters<typeof info>) => {
+    const { sales_growth_expected, profit_estimate_change_90d } = read('X', info(...x));
+    return [sales_growth_expected, profit_estimate_change_90d];
+  };
+  expect(of(3, 1.2, 1)).toEqual([71.74, 20]);
+  expect(of(3, -0.5, -1)).toEqual([71.74, 50]);
+  expect(of(3, 0, 1)).toEqual([71.74, null]);
+  expect(of(2, 1.2, 1)).toEqual([null, null]);
+  expect(read('X', { currency: 'USD' }).sales_growth_expected).toBeNull();
+});

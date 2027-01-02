@@ -10,6 +10,7 @@ through the runner, and on 30 December 2026 it read the same 896 figures of 36 s
 | Every stock with its name | `yfinance.screen` without filters, 250 a page | NSE 3,655 in 5 seconds, London 3,364 in 4, US 7,267 in 9 |
 | Industry as a filter | `yfinance.screen` | Auto parts and car makers on NSE: 121 |
 | P/E, price to book, debt to equity, return on equity, growth, sector | `yfinance`, `Ticker.info` | The same 40 stocks, 4 at a time, 8 seconds, no refusals. Price 39, P/E 37, debt to equity 36, return on equity 38, profit growth 38, sales growth 39 |
+| What analysts expect of the next year, and their profit estimate 90 days ago | Yahoo `quoteSummary`, module `earningsTrend` | 2 January 2027, 36 large and mid-size stocks of each market. Profit estimates: US 34, India 33, London 15, Xetra 10; 3 or more analysts: 32, 26, 13, 10 |
 | Accounts | `yfinance` | RELIANCE, TATAELXSI, AAPL: 4-5 years yearly, 5-6 quarters |
 | Results dates | `yfinance`, `Ticker.calendar` | Same three stocks. Marked as estimates |
 | Exchange rates | Yahoo `GBPUSD=X`, `GBPEUR=X`, `GBPINR=X`, from the same address as prices | Daily. No rate on 25 December |

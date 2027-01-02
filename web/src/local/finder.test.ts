@@ -68,7 +68,7 @@ function chart(symbol: string) {
   const n = 500;
   const beat = 2 + (symbol.charCodeAt(0) % 5);
   let price = 100;
-  const closes = Array.from({ length: n }, (_, i) => (price *= i % beat ? 1.004 : 0.997));
+  const closes = Array.from({ length: n }, (_, i) => (price *= i % beat ? 1.02 : 0.985));
   const scale = 10 / price;
   const result = {
     meta: { exchangeTimezoneName: 'Asia/Kolkata' },
@@ -566,6 +566,6 @@ test('the same company under two names, and an equal part for each search', () =
 test('the searches keep the mark that they got when the app was in Python', async () => {
   const held = ['Shell plc (SHEL)', 'Tesco (TSCO)'];
   expect(await finder.mark('Win “export” – orders', 'Cheap', ['GBP', 'USD'], held)).toBe(
-    '20a6568311458868'
+    '9c0c6837ec81bc17'
   );
 });

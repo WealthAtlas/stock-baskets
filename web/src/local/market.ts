@@ -26,6 +26,8 @@ export const FIGURES = [
   'debt_to_equity',
   'sales_growth_quarter',
   'profit_growth_quarter',
+  'sales_growth_expected',
+  'profit_estimate_change_90d',
   'market_cap',
   'results_expected',
 ];
@@ -94,7 +96,8 @@ export class Market {
       found.filter(c => c.closes.size).map(c => [c.symbol, returns(c.closes)] as const)
     );
     this.usual = usual(found, COMPARED);
-    this.how = words(strategy);
+    const indexes = basket.indexes.map(x => x.name).join(', ');
+    this.how = `${words(strategy)} Compared with: ${indexes || 'no index, so with cash'}.`;
   }
 
   readonly sector = (s: string) => this.by.get(s)?.sector ?? '';

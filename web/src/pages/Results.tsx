@@ -61,7 +61,7 @@ export default function Results({ b, onCapital }: { b: Basket; onCapital: () => 
           </Section>
         </Grid>
       </Grid>
-      <Section title="Lately, and the worst fall">
+      <Section title="Lately, a year, and the worst fall">
         <DataTable
           rows={b.track}
           rowKey={t => t.symbol}
@@ -84,12 +84,15 @@ export default function Results({ b, onCapital }: { b: Basket; onCapital: () => 
                 </>
               ),
             })),
+            { head: 'IRR, a year', num: true, bold: true, cell: t => pct(t.irr) },
             { head: 'Worst fall', num: true, cell: t => pct(t.worst_fall) },
           ]}
         />
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>
-          The worst fall is from the highest close to the lowest after it, since the start. Cash in
-          the basket makes it smaller, and growth too.
+          The IRR is the return of a year, by when your money came and went; an index is given the
+          same money on the same days. It shows after 180 days: before that, a few good weeks would
+          look like a fortune. The worst fall is from the highest close to the lowest after it,
+          since the start. Cash in the basket makes it smaller, and growth too.
         </Typography>
       </Section>
       <Grid container spacing={3}>
