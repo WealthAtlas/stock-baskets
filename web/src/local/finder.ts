@@ -18,6 +18,7 @@ import * as rules from '../advisor/rules';
 import { words } from '../advisor/strategy';
 import { proven, type Case } from '../business/case';
 import { Refused } from '../business/changes';
+import { daysBetween } from '../business/days';
 import * as overview from '../business/overview';
 import { basketVolatility } from '../business/plan';
 import {
@@ -535,7 +536,16 @@ async function checkAll(run: Run, ask: Ask, market: Market, todo: string[]): Pro
     try {
       if (market.held.has(s)) {
         const [notes, before] = [market.notesOf(s), market.before(s)];
-        const asked = holding.prompt(told, notes, before, bio, market.how, where, market.today);
+        const asked = holding.prompt(
+          told,
+          notes,
+          market.since.get(s)!,
+          before,
+          bio,
+          market.how,
+          where,
+          market.today
+        );
         market.answers.set(s, await put<holding.Answer>(holding.QUESTION, ask, asked));
       } else {
         const asked = opinion.prompt(told, bio, market.how, where, market.today);
@@ -579,6 +589,7 @@ async function compare(ask: Ask, market: Market, r: Rules, couldBuy: Row[]) {
     return {
       ...market.told(s),
       held: market.held.has(s),
+      held_days: market.held.has(s) ? daysBetween(market.since.get(s)!, market.today) : null,
       found_by: (market.by.get(s)?.angles ?? []).filter(x => x !== IDEA), // its own idea must not count for more
       check: answer ? { ...answer, sources: undefined, version: undefined } : 'not checked',
     };

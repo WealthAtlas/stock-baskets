@@ -9,6 +9,7 @@ import * as overview from '../business/overview';
 import { priceLevels, returns, score, usual, type Row } from '../business/ranking';
 import { note } from './logs';
 import { MARKETS, marketSymbol, place, todayIn, type Market as Exchange } from './markets';
+import { heldSince } from '../business/today';
 import * as store from './store';
 import type { Company } from './sources';
 
@@ -82,6 +83,8 @@ export class Market {
     readonly held: ReadonlySet<string>,
     /** of the buys of what is held */
     private readonly notes: ReadonlyMap<string, string[]>,
+    /** the first buy of what is held */
+    readonly since: ReadonlyMap<string, Day>,
     /** as they were before */
     public cases: ReadonlyMap<string, Case>,
     readonly rates: Rates,
@@ -250,6 +253,7 @@ export async function marketOf(
   );
   const followed = new Set([...own.keys()].filter(s => !held.has(s)));
   const weights = Object.fromEntries(COUNTS.map(k => [k, strategy[k]]));
+  const since = heldSince(events);
   const notes = (name: string) => buys.filter(e => e.symbol === name && e.note).map(e => e.note);
   return new Market(
     b,
@@ -258,6 +262,7 @@ export async function marketOf(
     new Map([...own].map(([s, name]) => [s, known.get(name)!.name || name])),
     held,
     new Map([...held].map(s => [s, notes(own.get(s)!)])),
+    new Map([...held].map(s => [s, since.get(own.get(s)!)!])),
     byMarketSymbol(own, cases),
     rates,
     found,

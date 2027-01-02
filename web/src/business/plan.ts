@@ -16,6 +16,10 @@ const SMALL = 0.02;
 const TINY = 1e-9;
 /** A check from more days ago is too old to buy on. */
 const FRESH = 14;
+/** Held for fewer days, a stock makes no way for a better one: changing at once costs fees for no new fact. */
+export const SETTLE_IN = 30;
+/** For so many days a doubt asks for a look; after that it is known, and waits for the review day. */
+const NEW_DOUBT = 3;
 export const ORDER = ['sell', 'trim', 'look', 'more', 'buy', 'wait', 'hold', 'skip'] as const;
 export type Verdict = (typeof ORDER)[number];
 export const TO_DO: readonly Verdict[] = ORDER.slice(0, 5);
@@ -122,9 +126,17 @@ function doubts(s: Stock, today: Day): Why[] {
   else if (c.verdict === 'wait' || c.verdict === 'skip')
     out.push(['against', `Claude spoke against buying it: ${c.summary}`]);
   if (c.share === 0)
-    out.push(['no_place', `Claude gives it no place in the basket: ${c.share_why}`]);
+    out.push(['no_place', `Something better could take its place: ${c.share_why}`]);
   return out;
 }
+
+/** A doubt that the user has had days to see, with a day on which to look again. */
+const isKnown = (cause: string, c: Case, today: Day) =>
+  (cause === 'unclear' || cause.startsWith('news ')) &&
+  c.review !== null &&
+  daysBetween(c.day, today) >= NEW_DOUBT;
+
+const sentences = (some: readonly string[]) => some.map(x => x.replace(/\.$/, '')).join('. ');
 
 interface Instead {
   verdict: Verdict;
@@ -168,6 +180,17 @@ export function decide(
   const whole = value ?? 0;
   const own = stocks.filter(held);
   const kept = own.filter(s => !broken(s));
+  /** A better stock can't be bought beside it: no place, no cash to spare, or no room in its sector. */
+  const isFull = (s: Stock) =>
+    kept.length >= bounds.stocks ||
+    cash < (whole * bounds.min_cash) / 100 + SMALL * whole ||
+    (Boolean(sectorOf(s)) &&
+      sum(kept.filter(x => sectorOf(x) === sectorOf(s)).map(worth)) >
+        (whole * bounds.max_sector) / 100 - SMALL * whole);
+  /** Claude gives it nothing: is that a reason to look? The user's own 0 always is. */
+  const makesWay = (s: Stock) =>
+    s.case?.by === 'you' ||
+    (whole > 0 && isFull(s) && s.since !== null && daysBetween(s.since, today) >= SETTLE_IN);
   const trades = new Map<string, Trade>();
   const cut = whole ? cuts(kept, whole, bounds) : new Map<string, number>();
   for (const s of whole ? own : []) {
@@ -208,7 +231,7 @@ export function decide(
   const wholeAfter = sum(after.values()) + cashAfter;
   const lines = stocks.map(s => {
     const line = held(s)
-      ? ofHeld(s, cut, trades, ask, bounds, whole, today)
+      ? ofHeld(s, cut, trades, ask, bounds, whole, today, makesWay(s))
       : ofFollowed(s, whyNot);
     const trade = trades.get(s.symbol);
     if (trade) {
@@ -375,12 +398,13 @@ function ofHeld(
   ask: ReadonlyMap<string, string>,
   bounds: Bounds,
   whole: number,
-  today: Day
+  today: Day,
+  makesWay: boolean
 ): Line {
   const c = s.case;
   const now = priceNow(s);
-  const why = doubts(s, today);
-  const texts = (some: readonly Why[]) => some.map(([, text]) => text).join('. ');
+  const why = doubts(s, today).filter(([cause]) => cause !== 'no_place' || makesWay);
+  const texts = (some: readonly Why[]) => sentences(some.map(([, text]) => text));
   let out: Line;
   if (broken(s)) {
     const reason = c?.summary ?? '';
@@ -396,6 +420,18 @@ function ofHeld(
       ...why,
     ];
     out = line(s, sells ? 'trim' : 'look', texts(all), all);
+  } else if (
+    c &&
+    why.every(([cause]) => isKnown(cause, c, today)) &&
+    (why.length || c.share === 0)
+  ) {
+    const reason = sentences([
+      "Keep for now, don't add more",
+      ...(why.length ? [`Open doubt: ${c.summary}`] : []),
+      ...(c.share === 0 ? [`Others deserve new money more: ${c.share_why}`] : []),
+      ...(c.review ? [`Look again on ${spoken(c.review)}`] : []),
+    ]);
+    out = line(s, 'hold', reason, why); // still a cause, or the doubt would be told again
   } else if (why.length) {
     out = line(s, 'look', texts(why), why);
   } else if (ask.has(s.symbol)) {

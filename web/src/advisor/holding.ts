@@ -1,5 +1,6 @@
 /** The question about one stock that is held: does the reason it was bought for still stand? */
 import type { Levels } from '../business/case';
+import { SETTLE_IN } from '../business/plan';
 import * as levels from './levels';
 import type { Question } from './model';
 
@@ -16,12 +17,14 @@ Verdict:
 - stands: you searched and found nothing that breaks it.
 - unclear: something may break it, and it is not certain yet. Say what to watch.
 - broken: something specific happened that ends the reason, or the company is no longer what the basket is for. Only with a source that shows it.
+You get the day it was bought. What was known then was weighed in buying: in the first ${SETTLE_IN} days only something that came out since makes it unclear, and you say
+what and when. A reason that is gone for good is broken on any day.
 A fall in price is no reason by itself, nor is a rise or a weak score. But when it is under the sell price that was set, or its review day has come, the case has to be
 made again from nothing: would the strategy buy it today, at this price, on what is known now? If not, and a source shows why, it is broken. If you can't tell, it
 is unclear. Never lower the sell price only to give it more room: say what changed. Plain words, brief.`;
 
 export const QUESTION: Question = {
-  version: 2,
+  version: 3,
   system: SYSTEM + levels.SYSTEM,
   search: true,
   fields: {
@@ -67,13 +70,14 @@ export interface Answer extends Levels {
 export const prompt = (
   stock: { symbol: string; name: string },
   notes: readonly string[],
+  since: string,
   before: object | null,
   bio: string,
   strategy: string,
   market: string,
   today: string
 ) =>
-  `${stock.symbol} (${stock.name}), ${market}. Today: ${today}.\n\nWhy it was bought:\n` +
+  `${stock.symbol} (${stock.name}), ${market}. Today: ${today}. Bought on ${since}.\n\nWhy it was bought:\n` +
   `${notes.map(n => `- ${n}`).join('\n') || 'no note'}\n\n` +
   `Set at the last check: ${before ? JSON.stringify(before) : 'nothing'}\n\n` +
   `The basket: ${bio || 'no description'}\n\nIts strategy: ${strategy}\n\nFrom code:\n${JSON.stringify(stock, null, 1)}`;

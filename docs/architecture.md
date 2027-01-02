@@ -200,12 +200,15 @@ new scan. The first that applies:
 |---|---|
 | Sell | Claude's check says "broken", with a source |
 | Trim | Over the most in one stock, or its sector is over the most in one sector |
-| Look closer | Held: under its sell price, target reached, review day come, no or an old price, Claude unsure, not checked, given no place, or to buy more of after another check. Followed: review day come, at its price while Claude said wait, or to buy after another check |
+| Look closer | Held: under its sell price, target reached, review day come, no or an old price, Claude unsure for under 3 days or without a review day, not checked, to make way for a better one, or to buy more of after another check. Followed: review day come, at its price while Claude said wait, or to buy after another check |
 | Buy more | Under the share it deserves by 2% of the basket or more, nothing speaks against it, cash for it |
 | Buy | Followed, "fits", at its price or lower, a free place and cash |
 | Wait | Followed, and one of these is missing; the reason says which |
-| Hold; Don't buy | The rest; what Claude skipped or gives no place |
+| Hold; Don't buy | The rest, with "Keep for now, don't add more" for an open doubt or a share of 0; what Claude skipped or gives no place |
 
+- **A held stock makes way for a better one** (the user's choice, 2 January 2027) only when that can't be bought beside it: no free place, no cash over what is to be kept, or its sector at its limit; and not in its first 30 days. Until then a
+  share of 0 means only that no more is bought. Claude hears since when it is held, and that only something new makes it unsure in that time. "Broken" with a source says sell on any day, and the user's own share of 0 always asks for a look.
+- **A known doubt is no task**: after 3 days it waits for its review day under Hold. It stays a cause, so it is not told again.
 - **Limits**, the user's, in % of the basket: most in one stock 20, most in one sector 35, cash to keep 5. And how many stocks, 10, and whether the broker sells parts of a share.
 - **Buys** take the cash, with sales and trims, less the cash to keep: the largest share first, up to it. **Trims** go down to the limit, in a sector the least wanted first. A stock over
   its share but under the limits runs on.

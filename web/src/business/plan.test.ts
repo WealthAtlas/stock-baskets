@@ -346,3 +346,55 @@ it('knows how much the basket moves, where cash does not', () => {
   expect(of({ A: 0.5, C: 0.5 })).toBeNull();
   expect(of({})).toBe(0);
 });
+
+describe('a held stock that Claude gives no place', () => {
+  const none = { share: 0, share_why: 'B is better.' };
+  const one = (stock: Stock, cash = 8300, bounds: Partial<Bounds> = {}, rest: Stock[] = []) =>
+    make([stock, ...rest], cash, 10_000, bounds).by.A;
+  const A = held('A', 1700, none);
+
+  it('stays while a better one can be bought beside it', () => {
+    expect(one(A)).toMatchObject({ verdict: 'hold', causes: [], amount: null });
+    expect(one(A).reason).toBe(
+      "Keep for now, don't add more. Others deserve new money more: B is better"
+    );
+  });
+
+  it('makes way when there is no place, cash or room in the sector', () => {
+    expect(one(A, 8300, { stocks: 1 }).causes).toEqual([['no_place', expect.any(String)]]);
+    expect(one(A, 8300, { stocks: 1 }).verdict).toBe('look');
+    expect([700, 699].map(cash => one(A, cash).verdict)).toEqual(['hold', 'look']); // 5% to keep and 2% for a trade
+    const same = (value: number) => [held('B', value, { sector: 'A' })];
+    const room = (value: number) => one(A, 5000, {}, same(value)).verdict;
+    expect([1600, 1601].map(room)).toEqual(['hold', 'look']); // 35% less 2%
+  });
+
+  it('makes no way in its first 30 days, except by the choice of the user', () => {
+    const young = { ...A, since: addDays(TODAY, -29) };
+    expect(one(young, 8300, { stocks: 1 }).verdict).toBe('hold');
+    const mine = held('A', 1700, { ...none, by: 'you' });
+    expect(one({ ...mine, since: TODAY }).verdict).toBe('look');
+    const gone = held('A', 1700, { ...none, ...GONE });
+    expect(one({ ...gone, since: TODAY }).verdict).toBe('sell');
+  });
+});
+
+it('a doubt asks for a look for 3 days, and then waits for the review day', () => {
+  const doubt = (days: number, more: Partial<Case> = {}) => {
+    const review = addDays(TODAY, 5);
+    const said = { verdict: 'unclear', summary: 'A new law.', review, share: 15 } as const;
+    const day = addDays(TODAY, -days);
+    return make([held('A', 1000, { ...said, day, ...more })], 9000, 10_000).by.A;
+  };
+  expect(doubt(2).verdict).toBe('look');
+  // it is still no reason to buy more, and still a cause: it must not be told again
+  expect(doubt(3)).toMatchObject({ verdict: 'hold', amount: null });
+  expect(doubt(3).causes).toEqual(doubt(2).causes);
+  expect(doubt(3).reason).toBe(
+    "Keep for now, don't add more. Open doubt: A new law. Look again on 3 Jan 2027"
+  );
+  expect(doubt(3, { review: null }).verdict).toBe('look');
+  expect(doubt(3, { review: TODAY }).verdict).toBe('look');
+  expect(doubt(3, { sell_below: 10 }).verdict).toBe('look');
+  expect(doubt(3, { heard: addDays(TODAY, -3) }).verdict).toBe('hold');
+});
